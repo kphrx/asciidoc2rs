@@ -118,18 +118,18 @@ jobs:
           echo "$(dirname "$(rustup which rustc)")/../lib/rustlib/$(rustc --print host-tuple)/bin" >> "$GITHUB_PATH"
       - name: Run tests
         run: ${{ matrix.name }}
-      - name: Generate LCOV
+      - name: Export coverage data
         if: matrix.toolchain == 'stable'
         run: |
           llvm-profdata merge -sparse default_*.profraw -o asciidoc2rs.profdata
-          llvm-cov export --format="lcov" \
+          llvm-cov export --format="text" \
             --ignore-filename-regex='/.cargo/registry' \
             --instr-profile=asciidoc2rs.profdata \
-            --object ${{ matrix.name }} >> asciidoc2rs.lcov
+            --object ${{ matrix.name }} >> coverage.json
       - uses: codecov/codecov-action@v7
         if: matrix.toolchain == 'stable'
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
-          files: asciidoc2rs.lcov
+          files: coverage.json
           flags: ${{ matrix.toolchain }}/${{ matrix.name }}
           fail_ci_if_error: true
