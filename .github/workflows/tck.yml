@@ -21,33 +21,31 @@ jobs:
       - name: Build
         env:
           CARGO_TERM_COLOR: always
+          RUSTFLAGS: '-C instrument-coverage'
         run: cargo build --verbose
 
-      - name: Checkout https://gitlab.eclipse.org/eclipse/asciidoc-lang/asciidoc-tck
+      - name: Copy asciidoc-tck tests
         run: git clone --depth=1 https://gitlab.eclipse.org/eclipse/asciidoc-lang/asciidoc-tck.git asciidoc-tck
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-          cache: 'npm'
-          cache-dependency-path: asciidoc-tck/package-lock.json
-      - name: Install dependencies
-        working-directory: asciidoc-tck
+      - name: Download asciidoc-tck binary
+        env:
+          ASCIIDOC_TCK_RELEASE: 0.0.0-test.2
+          ASCIIDOC_TCK_CHECKSUM: 1a70b3d768557ea97a894ac4d8a89919fe52f68775aa74a6cade86525017ee0f
+          WORKSPACE: ${{ github.workspace }}
         run: |
-          npm ci
-          npm run dist
-          {
-            echo 'import {inspect} from "node:util";'
-            echo 'inspect.defaultOptions.depth = null;'
-            echo 'Error.stackTraceLimit = 0;'
-          } >> depth.js
-      - name: Run AsciiDoc TCK
+          curl -O "https://download.eclipse.org/asciidoc-lang/tck/${ASCIIDOC_TCK_RELEASE}/asciidoc-tck-${ASCIIDOC_TCK_RELEASE}-linux-x64"
+          sha256sum -c <(echo "${ASCIIDOC_TCK_CHECKSUM} asciidoc-tck-${ASCIIDOC_TCK_RELEASE}-linux-x64")
+          chmod +x "asciidoc-tck-${ASCIIDOC_TCK_RELEASE}-linux-x64"
+          mkdir -p .bin
+          mv "asciidoc-tck-${ASCIIDOC_TCK_RELEASE}-linux-x64" .bin/asciidoc-tck
+          echo "${WORKSPACE}/.bin" >> "$GITHUB_PATH"
+      - name: Run asciidoc-tck
         continue-on-error: true
         id: tck
-        working-directory: asciidoc-tck
         env:
-          NODE_OPTIONS: --import ./depth.js
+          ASCIIDOC_TCK_TESTS: ${{ github.workspace }}/asciidoc-tck/tests
+          WORKSPACE: ${{ github.workspace }}
         run: |
-          node harness/bin/asciidoc-tck.js cli --adapter-command ${{ github.workspace }}/target/debug/asciidoc2rs | tee output.txt
+          asciidoc-tck cli --adapter-command "${WORKSPACE}/target/debug/asciidoc2rs" | tee output.txt
           grep 'ℹ' output.txt | awk '{print $2"="$3}' >> "$GITHUB_OUTPUT"
           sed -i'' '/^ℹ/d' output.txt
 
@@ -66,10 +64,14 @@ jobs:
         with:
           script: |
             const {format} = await import('node:path')
-            const {parseOutputFile} = await import(`${process.env.WORKSPACE}/.github/scripts/tck-summary.js`);
+            const {parseOutputFile} = await import(format({
+              dir: `${process.env.WORKSPACE}/.github/scripts`,
+              name: 'tck-summary',
+              ext: 'js',
+            }));
             await parseOutputFile({
               path: format({
-                dir: `${process.env.WORKSPACE}/asciidoc-tck`,
+                dir: process.env.WORKSPACE,
                 name: 'output',
                 ext: 'txt',
               }),
