@@ -126,10 +126,36 @@ jobs:
             --ignore-filename-regex='/.cargo/registry' \
             --instr-profile=asciidoc2rs.profdata \
             --object ${{ matrix.name }} >> coverage.json
+      - uses: actions/github-script@v9
+        if: matrix.toolchain == 'stable'
+        env:
+          WORKSPACE: ${{ github.workspace }}
+        with:
+          script: |
+            const {format} = await import('node:path');
+            const {readCoverageJson, writeCodecovFormat} = await import(format({
+              dir: `${process.env.WORKSPACE}/.github/scripts`,
+              name: 'llvm-to-codecov-coverage-format',
+              ext: 'js',
+            }));
+            const llvmCoverageData = readCoverageJson(format({
+              dir: process.env.WORKSPACE,
+              name: 'coverage',
+              ext: 'json',
+            }));
+            writeCodecovFormat({
+              path: format({
+                dir: process.env.WORKSPACE,
+                name: 'codecov',
+                ext: 'json',
+              }),
+              report: llvmCoverageData,
+              root: process.env.WORKSPACE
+            });
       - uses: codecov/codecov-action@v7
         if: matrix.toolchain == 'stable'
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
-          files: coverage.json
+          files: codecov.json
           flags: ${{ matrix.toolchain }}/${{ matrix.name }}
           fail_ci_if_error: true
