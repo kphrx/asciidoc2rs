@@ -126,6 +126,7 @@ jobs:
           files: codecov.json
           flags: stable/tck
           fail_ci_if_error: true
+          plugins: noop
 
 
   result:

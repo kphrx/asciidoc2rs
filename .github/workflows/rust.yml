@@ -160,3 +160,4 @@ jobs:
           files: codecov.json
           flags: ${{ matrix.toolchain }}/${{ matrix.name }}
           fail_ci_if_error: true
+          plugins: noop
