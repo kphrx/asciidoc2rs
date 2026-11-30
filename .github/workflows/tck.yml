@@ -18,6 +18,14 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+      - name: Setup Rust
+        run: rustup update stable && rustup default stable
+      - name: Setup Rust and LLVM Tools
+        run: |
+          rustup update stable
+          rustup component add llvm-tools --toolchain stable
+          rustup default stable
+          echo "$(dirname "$(rustup which rustc)")/../lib/rustlib/$(rustc --print host-tuple)/bin" >> "$GITHUB_PATH"
       - name: Build
         env:
           CARGO_TERM_COLOR: always
@@ -38,6 +46,7 @@ jobs:
           mkdir -p .bin
           mv "asciidoc-tck-${ASCIIDOC_TCK_RELEASE}-linux-x64" .bin/asciidoc-tck
           echo "${WORKSPACE}/.bin" >> "$GITHUB_PATH"
+
       - name: Run asciidoc-tck
         continue-on-error: true
         id: tck
@@ -77,6 +86,46 @@ jobs:
               }),
               core,
             })
+
+      - name: Export coverage data
+        run: |
+          llvm-profdata merge -sparse default_*.profraw -o asciidoc2rs.profdata
+          llvm-cov export --format="text" \
+            --ignore-filename-regex='/.cargo/registry' \
+            --instr-profile=asciidoc2rs.profdata \
+            --object target/debug/asciidoc2rs >> coverage.json
+
+      - uses: actions/github-script@v9
+        env:
+          WORKSPACE: ${{ github.workspace }}
+        with:
+          script: |
+            const {format} = await import('node:path');
+            const {readCoverageJson, writeCodecovFormat} = await import(format({
+              dir: `${process.env.WORKSPACE}/.github/scripts`,
+              name: 'llvm-to-codecov-coverage-format',
+              ext: 'js',
+            }));
+            const llvmCoverageData = readCoverageJson(format({
+              dir: process.env.WORKSPACE,
+              name: 'coverage',
+              ext: 'json',
+            }));
+            writeCodecovFormat({
+              path: format({
+                dir: process.env.WORKSPACE,
+                name: 'codecov',
+                ext: 'json',
+              }),
+              report: llvmCoverageData,
+              root: process.env.WORKSPACE
+            });
+      - uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: codecov.json
+          flags: stable/tck
+          fail_ci_if_error: true
 
 
   result:
