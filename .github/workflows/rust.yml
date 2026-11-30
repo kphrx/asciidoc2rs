@@ -13,7 +13,6 @@ jobs:
     continue-on-error: ${{ matrix.toolchain != 'stable' }}
     env:
       CARGO_TERM_COLOR: always
-      RUSTFLAGS: ${{ case(matrix.toolchain == 'stable', '-C instrument-coverage', '') }}
     outputs:
       stable-tests: ${{ steps.tests.outputs.stable-list }}
       beta-tests: ${{ steps.tests.outputs.beta-list }}
@@ -31,6 +30,8 @@ jobs:
         run: rustup update ${{ matrix.toolchain }} && rustup default ${{ matrix.toolchain }}
       - name: Build
         id: tests
+        env:
+          RUSTFLAGS: ${{ case(matrix.toolchain == 'stable', '-C instrument-coverage', '') }}
         run: |
           cargo test --no-run --all-features --verbose --message-format=json \
             | jq -c 'select(.reason == "compiler-artifact" and .profile.test == true and .executable != null)' > tests.jsonl
@@ -44,16 +45,16 @@ jobs:
               case "$(echo "$row" | jq -r '.target.kind[0]')" in
                 "lib")
                   cp "$binary" "unittests/lib"
-                  echo "{\"name\":\"unittests/lib\",\"toolchain\":\"${{ matrix.toolchain }}\"}"
+                  echo "{\"toolchain\":\"${{ matrix.toolchain }}\",\"name\":\"unittests/lib\"}"
                   ;;
                 "bin")
                   mkdir -p unittests/bin
                   cp "$binary" "unittests/bin/$name"
-                  echo "{\"name\":\"unittests/bin/$name\",\"toolchain\":\"${{ matrix.toolchain }}\"}"
+                  echo "{\"toolchain\":\"${{ matrix.toolchain }}\",\"name\":\"unittests/bin/$name\"}"
                   ;;
                 "test")
                   cp "$binary" "integration/$name"
-                  echo "{\"name\":\"integration/$name\",\"toolchain\":\"${{ matrix.toolchain }}\"}"
+                  echo "{\"toolchain\":\"${{ matrix.toolchain }}\",\"name\":\"integration/$name\"}"
                   ;;
               esac
             done | jq -sc '.'
