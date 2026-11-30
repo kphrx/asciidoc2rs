@@ -63,7 +63,7 @@ export async function parseOutputFile({path, core}) {
       continue;
     }
 
-    if (line.startsWith('test at harness/lib/test-framework.js')) {
+    if (line.startsWith('test at dist/index.cjs')) {
       continue;
     }
 
@@ -88,7 +88,7 @@ export async function parseOutputFile({path, core}) {
     if (line.indexOf('AssertionError') !== -1) {
       const message = line.split(']: ')[1];
       const [msg, name] = message.split(' for ');
-      currentFailedResult.suite = name.split('/').slice(0, -1).join('.');
+      currentFailedResult.suite = name.split('/').slice(1, -1).join('.');
       currentFailedResult.message = `${msg.trim()} for <code>${name.trim()}</code>`;
       continue;
     }
@@ -106,11 +106,13 @@ export async function parseOutputFile({path, core}) {
       codeBuffer += '+ actual\n- expected\n';
       continue;
     }
-    if (code === '] {') {
+    if (code.startsWith('    at ')) {
       if (codeBuffer.length > 0) {
         currentFailedResult.diff = codeBuffer;
       }
-      codeBuffer = `{\n`;
+      if (code.endsWith(' {')) {
+        codeBuffer = `{\n`;
+      }
       continue;
     }
     codeBuffer += `${code}\n`;
