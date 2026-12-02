@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 use std::mem;
 
-use crate::asg::block::{AnyList, Block, DiscreteHeading, ListItem, Section, SectionBody};
+use crate::asg::block::{
+    AnyList, Block, DiscreteHeading, DlistItem, ListItem, Section, SectionBody,
+};
 use crate::LineKind;
 
 #[derive(Debug, Default)]
@@ -271,7 +273,14 @@ pub(crate) enum SectionParser {
         String,
         Vec<Block>,
     ),
-    Dlist(String, Vec<(String, Option<String>)>),
+    Dlist(
+        Box<DlistParser>,
+        Vec<DlistItem>,
+        String,
+        Vec<String>,
+        Option<String>,
+        Vec<Block>,
+    ),
     Section(Box<SectionParser>, usize, String, Vec<SectionBody>),
     DelimitedComment(String),
     Delimited(Box<ParentParser>, ParentVariant, String, Vec<Block>),
@@ -518,7 +527,14 @@ impl SectionParser {
                     term,
                     principal,
                 } => {
-                    *self = Self::Dlist(marker, vec![(term, principal)]);
+                    *self = Self::Dlist(
+                        Default::default(),
+                        Vec::with_capacity(0),
+                        marker,
+                        vec![term],
+                        principal,
+                        Vec::with_capacity(0),
+                    );
                     Ok(SectionLineKind::Nest)
                 }
                 LineKind::BlockMacro(name, target, positional, named) => {
@@ -896,42 +912,49 @@ impl SectionParser {
                     ),
                 }
             }
-            Self::Dlist(m, i) => {
-                // TODO: Nesting List
-                match LineKind::parse(line) {
-                    LineKind::DescriptionListMarker {
-                        marker,
-                        term,
-                        principal,
-                    } => {
-                        if marker == *m {
-                            i.push((term, principal));
-                            Ok(SectionLineKind::Nest)
-                        } else {
-                            let mut items = i.iter_mut();
-                            if let Some((t, p)) = items.next() {
-                                let mut list = AnyList::new_description_list(
-                                    m.to_string(),
-                                    t.to_string(),
-                                    p.clone(),
-                                );
-                                for (t, p) in items {
-                                    if let Some(principal) = p {
-                                        list.push(&format!("{}{} {}", t, m, principal))?;
-                                    } else {
-                                        list.push(&format!("{}{}", t, m))?;
-                                    }
-                                }
-                                *self = Self::Dlist(marker, vec![(term, principal)]);
-                                Ok(SectionLineKind::NestedEnd(SectionBody::Block(
-                                    Block::AnyList(list),
-                                )))
-                            } else {
-                                Err("not expected empty items of list".to_string())
-                            }
-                        }
+            Self::Dlist(parser, items, marker, terms, principal, blocks) => {
+                match parser.parse_line(line, empty_count)? {
+                    DlistLineKind::End(_) => {
+                        items.push(DlistItem::new_with_blocks(
+                            marker.to_string(),
+                            mem::take(terms),
+                            principal.clone(),
+                            Some(blocks.to_vec()),
+                        )?);
+                        let dlist =
+                            AnyList::new_description_list(marker.to_string(), mem::take(items))?;
+                        *self = Self::Line;
+                        Ok(SectionLineKind::NestedEnd(SectionBody::Block(
+                            Block::AnyList(dlist),
+                        )))
                     }
-                    k => todo!("parse_line: SectionParser::{:?}: LineKind::{:?}", self, k),
+                    DlistLineKind::Principal(p) => {
+                        if let Some(pr) = principal {
+                            pr.push('\n');
+                            pr.push_str(&p);
+                        } else {
+                            *principal = Some(p);
+                        }
+                        Ok(SectionLineKind::Nest)
+                    }
+                    DlistLineKind::Marker(m, t, p) if m == *marker => {
+                        items.push(DlistItem::new_with_blocks(
+                            marker.to_string(),
+                            mem::take(terms),
+                            principal.clone(),
+                            Some(blocks.to_vec()),
+                        )?);
+                        *terms = vec![t];
+                        *principal = p;
+                        **parser = Default::default();
+                        Ok(SectionLineKind::Nest)
+                    }
+                    DlistLineKind::Marker(_, _, _) => Ok(SectionLineKind::Nest),
+                    k => todo!(
+                        "parse_line: SectionParser::{:?}: DlistLineKind::{:?}",
+                        self,
+                        k
+                    ),
                 }
             }
             Self::Section(parser, sl, title, blocks) => {
@@ -1065,24 +1088,22 @@ impl SectionParser {
                     variant.to_list(marker.to_string(), items.to_vec()).unwrap(),
                 )))
             }
-            Self::Dlist(m, i) => {
-                let mut items = i.into_iter();
-                if let Some((t, p)) = items.next() {
-                    let mut list = AnyList::new_description_list(m.clone(), t, p);
-                    for (t, p) in items {
-                        let principal = if let Some(principal) = p {
-                            format!("{}{} {}", t, m, principal)
-                        } else {
-                            format!("{}{}", t, m)
-                        };
-                        if list.push(&principal).is_err() {
-                            return None;
-                        }
-                    }
-                    Some(SectionBody::Block(Block::AnyList(list)))
-                } else {
-                    None
+            Self::Dlist(parser, mut items, marker, terms, principal, mut blocks) => {
+                if let Some(body) = parser.finish() {
+                    blocks.push(body);
                 }
+                items.push(
+                    DlistItem::new_with_blocks(
+                        marker.to_string(),
+                        terms.to_vec(),
+                        principal,
+                        Some(blocks),
+                    )
+                    .unwrap(),
+                );
+                AnyList::new_description_list(marker.to_string(), items)
+                    .ok()
+                    .map(|d| SectionBody::Block(Block::AnyList(d)))
             }
             Self::DelimitedComment(delimiter) => {
                 eprintln!("WARN: unterminated: `{}`", delimiter);
@@ -1140,7 +1161,14 @@ pub(crate) enum ParentParser {
         String,
         Vec<Block>,
     ),
-    Dlist(String, Vec<(String, Option<String>)>),
+    Dlist(
+        Box<DlistParser>,
+        Vec<DlistItem>,
+        String,
+        Vec<String>,
+        Option<String>,
+        Vec<Block>,
+    ),
     DelimitedComment(String),
     Delimited(Box<ParentParser>, ParentVariant, String, Vec<Block>),
     DelimitedLeaf(LeafVariant, String, Vec<String>),
@@ -1380,7 +1408,14 @@ impl ParentParser {
                     term,
                     principal,
                 } => {
-                    *self = Self::Dlist(marker, vec![(term, principal)]);
+                    *self = Self::Dlist(
+                        Default::default(),
+                        Vec::with_capacity(0),
+                        marker,
+                        vec![term],
+                        principal,
+                        Vec::with_capacity(0),
+                    );
                     Ok(ParentLineKind::Nest)
                 }
                 LineKind::BlockMacro(name, target, positional, named) => {
@@ -1846,25 +1881,24 @@ impl ParentParser {
                     variant.to_list(marker.to_string(), items).unwrap(),
                 ))
             }
-            Self::Dlist(m, i) => {
-                let mut items = i.iter();
-                if let Some((t, p)) = items.next() {
-                    let mut list =
-                        AnyList::new_description_list(m.clone(), t.to_string(), p.clone());
-                    for (t, p) in items {
-                        let principal = if let Some(principal) = p {
-                            format!("{}{} {}", t, m, principal)
-                        } else {
-                            format!("{}{}", t, m)
-                        };
-                        if list.push(&principal).is_err() {
-                            return None;
-                        }
-                    }
-                    Some(Block::AnyList(list))
-                } else {
-                    None
+            Self::Dlist(parser, items, marker, terms, principal, blocks) => {
+                let mut items = items.to_vec();
+                let mut blocks = blocks.to_vec();
+                if let Some(body) = parser.finish() {
+                    blocks.push(body);
                 }
+                items.push(
+                    DlistItem::new_with_blocks(
+                        marker.to_string(),
+                        terms.to_vec(),
+                        principal.clone(),
+                        Some(blocks),
+                    )
+                    .unwrap(),
+                );
+                AnyList::new_description_list(marker.to_string(), items)
+                    .ok()
+                    .map(Block::AnyList)
             }
             Self::DelimitedComment(delimiter) => {
                 eprintln!("WARN: unterminated: `{}`", delimiter);
@@ -2218,6 +2252,275 @@ pub(crate) enum ListLineKind {
     Marker(String, String),
     OffsetOrderedMarker(usize, String),
     OffsetCalloutMarker(usize, String),
+    Delimiter(String),
+    Nest,
+    NestedEnd(Block),
+}
+
+#[derive(Debug, Default)]
+pub(crate) enum DlistParser {
+    #[default]
+    Principal,
+    Line,
+    ListContinuation,
+    ContinuedParagraph(String),
+    Child(
+        Box<DlistParser>,
+        Vec<DlistItem>,
+        String,
+        Vec<String>,
+        Option<String>,
+        Vec<Block>,
+    ),
+    Delimited(Box<ParentParser>, ParentVariant, String, Vec<Block>),
+    DelimitedLeaf(LeafVariant, String, Vec<String>),
+}
+impl DlistParser {
+    fn parse_line(&mut self, line: &str, empty_count: usize) -> Result<DlistLineKind, String> {
+        match self {
+            Self::Principal => match LineKind::parse(line) {
+                LineKind::Empty => {
+                    *self = Self::Line;
+                    Ok(DlistLineKind::Skip)
+                }
+                LineKind::InterruptingLine => {
+                    *self = Self::ListContinuation;
+                    Ok(DlistLineKind::Nest)
+                }
+                LineKind::ExampleDelimiter(delimiter) => {
+                    *self = Self::Delimited(
+                        Default::default(),
+                        ParentVariant::Example,
+                        delimiter.clone(),
+                        Vec::with_capacity(0),
+                    );
+                    Ok(DlistLineKind::Delimiter(delimiter))
+                }
+                LineKind::SidebarDelimiter(delimiter) => {
+                    *self = Self::Delimited(
+                        Default::default(),
+                        ParentVariant::Sidebar,
+                        delimiter.clone(),
+                        Vec::with_capacity(0),
+                    );
+                    Ok(DlistLineKind::Delimiter(delimiter))
+                }
+                LineKind::QuoteDelimiter(delimiter) => {
+                    *self = Self::Delimited(
+                        Default::default(),
+                        ParentVariant::Quote,
+                        delimiter.clone(),
+                        Vec::with_capacity(0),
+                    );
+                    Ok(DlistLineKind::Delimiter(delimiter))
+                }
+                LineKind::OpenDelimiter(delimiter) => {
+                    *self = Self::Delimited(
+                        Default::default(),
+                        ParentVariant::Open,
+                        delimiter.clone(),
+                        Vec::with_capacity(0),
+                    );
+                    Ok(DlistLineKind::Delimiter(delimiter))
+                }
+                LineKind::ListingDelimiter(delimiter) => {
+                    *self = Self::DelimitedLeaf(
+                        LeafVariant::Listing,
+                        delimiter.clone(),
+                        Vec::with_capacity(0),
+                    );
+                    Ok(DlistLineKind::Delimiter(delimiter))
+                }
+                LineKind::LiteralDelimiter(delimiter) => {
+                    *self = Self::DelimitedLeaf(
+                        LeafVariant::Literal,
+                        delimiter.clone(),
+                        Vec::with_capacity(0),
+                    );
+                    Ok(DlistLineKind::Delimiter(delimiter))
+                }
+                LineKind::PassthroughDelimiter(delimiter) => {
+                    *self = Self::DelimitedLeaf(
+                        LeafVariant::Passthrough,
+                        delimiter.clone(),
+                        Vec::with_capacity(0),
+                    );
+                    Ok(DlistLineKind::Delimiter(delimiter))
+                }
+                LineKind::DescriptionListMarker {
+                    marker,
+                    term,
+                    principal,
+                } => {
+                    *self = Self::Child(
+                        Default::default(),
+                        Vec::with_capacity(0),
+                        marker.clone(),
+                        vec![term.clone()],
+                        principal.clone(),
+                        Vec::with_capacity(0),
+                    );
+                    Ok(DlistLineKind::Marker(marker, term, principal))
+                }
+                LineKind::Unknown if empty_count == 0 => {
+                    Ok(DlistLineKind::Principal(line.to_string()))
+                }
+                k => todo!("parse_line: DlistParser::{:?}: LineKind::{:?}", self, k),
+            },
+            Self::Line => match LineKind::parse(line) {
+                // TODO: Separating Lists, Compound List Items and list continuation
+                LineKind::InterruptingLine => Ok(DlistLineKind::End(empty_count - 1)),
+                LineKind::CommentMarker => todo!(
+                    "separating lists: require surrounded by empty lines. currently not keep state"
+                ),
+                k => todo!("parse_line: DlistParser::{:?}: LineKind::{:?}", self, k),
+            },
+            Self::ListContinuation => match LineKind::parse(line) {
+                LineKind::Unknown => {
+                    *self = Self::ContinuedParagraph(format!("+\n{}", line));
+                    Ok(DlistLineKind::Skip)
+                }
+                k => todo!("parse_line: DlistParser::{:?}: LineKind::{:?}", self, k),
+            },
+            Self::ContinuedParagraph(paragraph) => match LineKind::parse(line) {
+                LineKind::Unknown => {
+                    paragraph.push_str(line);
+                    Ok(DlistLineKind::Skip)
+                }
+                k => todo!("parse_line: DlistParser::{:?}: LineKind::{:?}", self, k),
+            },
+            Self::Child(parser, items, marker, terms, principal, blocks) => {
+                match parser.parse_line(line, empty_count)? {
+                    DlistLineKind::End(count) => {
+                        items.push(DlistItem::new_with_blocks(
+                            marker.to_string(),
+                            mem::take(terms),
+                            principal.clone(),
+                            Some(blocks.to_vec()),
+                        )?);
+                        let dlist =
+                            AnyList::new_description_list(marker.to_string(), mem::take(items))?;
+                        *self = Self::ListContinuation;
+                        if count == 0 {
+                            Ok(DlistLineKind::NestedEnd(Block::AnyList(dlist)))
+                        } else {
+                            Ok(DlistLineKind::ContinuationEnd(
+                                count - 1,
+                                Block::AnyList(dlist),
+                            ))
+                        }
+                    }
+                    DlistLineKind::ContinuationEnd(count, child) => {
+                        blocks.push(child);
+                        items.push(DlistItem::new_with_blocks(
+                            marker.to_string(),
+                            mem::take(terms),
+                            principal.clone(),
+                            Some(blocks.to_vec()),
+                        )?);
+                        let dlist =
+                            AnyList::new_description_list(marker.to_string(), mem::take(items))?;
+                        *self = Self::ListContinuation;
+                        if count == 0 {
+                            Ok(DlistLineKind::NestedEnd(Block::AnyList(dlist)))
+                        } else {
+                            Ok(DlistLineKind::ContinuationEnd(
+                                count - 1,
+                                Block::AnyList(dlist),
+                            ))
+                        }
+                    }
+                    DlistLineKind::Principal(p) => {
+                        if let Some(pr) = principal {
+                            pr.push('\n');
+                            pr.push_str(&p);
+                        } else {
+                            *principal = Some(p);
+                        }
+                        Ok(DlistLineKind::Nest)
+                    }
+                    DlistLineKind::Marker(m, t, p) if m == *marker => {
+                        items.push(DlistItem::new_with_blocks(
+                            marker.to_string(),
+                            mem::take(terms),
+                            principal.clone(),
+                            Some(blocks.to_vec()),
+                        )?);
+                        *terms = vec![t];
+                        *principal = p;
+                        Ok(DlistLineKind::Nest)
+                    }
+                    DlistLineKind::Marker(m, t, p) => Ok(DlistLineKind::Marker(m, t, p)),
+                    DlistLineKind::NestedEnd(child) => {
+                        blocks.push(child);
+                        items.push(DlistItem::new_with_blocks(
+                            marker.to_string(),
+                            mem::take(terms),
+                            principal.clone(),
+                            Some(blocks.to_vec()),
+                        )?);
+                        *self = Self::Line;
+                        Ok(DlistLineKind::Nest)
+                    }
+                    k => todo!(
+                        "parse_line: DlistParser::{:?}: DlistLineKind::{:?}",
+                        self,
+                        k
+                    ),
+                }
+            }
+            _ => todo!("parse_line: DlistParser::{:?}", self),
+        }
+    }
+
+    fn finish(&self) -> Option<Block> {
+        match self {
+            Self::Principal | Self::Line => None,
+            Self::ListContinuation => Some(Block::new_paragraph("+")),
+            Self::ContinuedParagraph(p) => Some(Block::new_paragraph(p)),
+            Self::Child(parser, items, marker, terms, principal, blocks) => {
+                let mut items = items.to_vec();
+                let mut blocks = blocks.to_vec();
+                if let Some(child) = parser.finish() {
+                    blocks.push(child);
+                }
+                items.push(
+                    DlistItem::new_with_blocks(
+                        marker.to_string(),
+                        terms.to_vec(),
+                        principal.clone(),
+                        Some(blocks),
+                    )
+                    .unwrap(),
+                );
+                AnyList::new_description_list(marker.to_string(), items)
+                    .ok()
+                    .map(Block::AnyList)
+            }
+            Self::Delimited(parser, variant, delimiter, blocks) => {
+                let mut blocks = blocks.to_vec();
+                if let Some(block) = parser.finish() {
+                    blocks.push(block)
+                }
+                if blocks.is_empty() {
+                    None
+                } else {
+                    eprintln!("WARN: unterminated: `{}`", delimiter);
+                    Some(variant.to_block(delimiter.to_string(), blocks))
+                }
+            }
+            _ => todo!("finish: DlistParser::{:?}", self),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) enum DlistLineKind {
+    Skip,
+    End(usize),
+    ContinuationEnd(usize, Block),
+    Principal(String),
+    Marker(String, String, Option<String>),
     Delimiter(String),
     Nest,
     NestedEnd(Block),

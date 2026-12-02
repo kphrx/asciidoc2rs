@@ -1,5 +1,5 @@
 use asciidoc2rs::asg::block::{
-    AnyList, Author, Block, Document, LeafBlock, ListItem, ListVariant, SectionBody,
+    AnyList, Author, Block, DlistItem, Document, LeafBlock, ListItem, ListVariant, SectionBody,
     TitleAndAuthors,
 };
 use asciidoc2rs::asg::{Inline, InlineLiteral, Inlines, LiteralValue};
@@ -355,5 +355,49 @@ fn unordered_list() {
                 inlines.as_slice(),
                 [Inline::Literal(InlineLiteral::Text(LiteralValue { value, .. }))]
                     if value == "item 3")
+    );
+}
+
+#[test]
+fn description_list() {
+    let document =
+        parse("term 1:: description 1\nterm 2::  description 2\nterm 3::\n    description 3-4")
+            .unwrap();
+
+    let Some(SectionBody::Block(Block::AnyList(AnyList::Dlist { marker, items, .. }))) =
+        document.blocks.first()
+    else {
+        panic!("cannot call");
+    };
+
+    assert_eq!("::", marker);
+
+    assert_eq!(3, items.len());
+    let items = &mut items.clone().into_iter();
+
+    assert_matches!(
+        items.next(),
+        Some(DlistItem { principal: Some(Inlines(inlines)), .. })
+            if matches!(
+                inlines.as_slice(),
+                [Inline::Literal(InlineLiteral::Text(LiteralValue { value, .. }))]
+                    if value == "description 1")
+    );
+    assert_matches!(
+        items.next(),
+        Some(DlistItem { principal: Some(Inlines(inlines)), .. })
+            if matches!(
+                inlines.as_slice(),
+                [Inline::Literal(InlineLiteral::Text(LiteralValue { value, .. }))]
+                    if value == "description 2")
+    );
+    // NOTE: trim prefix space?
+    assert_matches!(
+        items.next(),
+        Some(DlistItem { principal: Some(Inlines(inlines)), .. })
+            if matches!(
+                inlines.as_slice(),
+                [Inline::Literal(InlineLiteral::Text(LiteralValue { value, .. }))]
+                    if value == "    description 3-4")
     );
 }
