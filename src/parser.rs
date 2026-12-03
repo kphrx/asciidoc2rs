@@ -1025,7 +1025,7 @@ impl SectionParser {
                         ))))
                     }
                     ParentLineKind::NestedEnd(block) => {
-                        blocks.push(block);
+                        blocks.push(*block);
                         Ok(SectionLineKind::Nest)
                     }
                     ParentLineKind::Comment
@@ -1209,7 +1209,7 @@ impl ParentParser {
                     Ok(ParentLineKind::Comment)
                 }
                 LineKind::HeadingMarker { level, title } => Ok(ParentLineKind::NestedEnd(
-                    Block::Heading(DiscreteHeading::new(level, &title)),
+                    Box::new(Block::Heading(DiscreteHeading::new(level, &title))),
                 )),
                 LineKind::AttributeLine(positional, named) => {
                     *self = match positional.first().map(String::as_str) {
@@ -1458,7 +1458,7 @@ impl ParentParser {
                         )),
                         (n, t, _, _) => Err(format!("unsupported block macro: {}::{}[]", n, t)),
                     }?;
-                    Ok(ParentLineKind::NestedEnd(block))
+                    Ok(ParentLineKind::NestedEnd(Box::new(block)))
                 }
                 LineKind::PageBreak => {
                     if empty_count > 0 {
@@ -1731,13 +1731,13 @@ impl ParentParser {
                 LineKind::Empty => {
                     let p = Block::new_paragraph(l);
                     *self = Self::Line;
-                    Ok(ParentLineKind::NestedEnd(p))
+                    Ok(ParentLineKind::NestedEnd(Box::new(p)))
                 }
                 LineKind::CommentMarker => Ok(ParentLineKind::Comment),
                 LineKind::CommentDelimiter(delimiter) => {
                     let p = Block::new_paragraph(l);
                     *self = Self::DelimitedComment(delimiter);
-                    Ok(ParentLineKind::NestedEnd(p))
+                    Ok(ParentLineKind::NestedEnd(Box::new(p)))
                 }
                 _ => {
                     l.push('\n');
@@ -1749,13 +1749,13 @@ impl ParentParser {
                 LineKind::Empty => {
                     let p = Block::new_paragraph(l);
                     *self = Self::Line;
-                    Ok(ParentLineKind::NestedEnd(p))
+                    Ok(ParentLineKind::NestedEnd(Box::new(p)))
                 }
                 LineKind::CommentMarker => Ok(ParentLineKind::Comment),
                 LineKind::CommentDelimiter(delimiter) => {
                     let p = Block::new_paragraph(l);
                     *self = Self::DelimitedComment(delimiter);
-                    Ok(ParentLineKind::NestedEnd(p))
+                    Ok(ParentLineKind::NestedEnd(Box::new(p)))
                 }
                 _ => {
                     l.push('\n');
@@ -1768,13 +1768,13 @@ impl ParentParser {
                     LineKind::Empty => {
                         let block = variant.to_leaf(l);
                         *self = Self::Line;
-                        Ok(ParentLineKind::NestedEnd(block))
+                        Ok(ParentLineKind::NestedEnd(Box::new(block)))
                     }
                     LineKind::CommentMarker => Ok(ParentLineKind::Comment),
                     LineKind::CommentDelimiter(delimiter) => {
                         let block = variant.to_leaf(l);
                         *self = Self::DelimitedComment(delimiter);
-                        Ok(ParentLineKind::NestedEnd(block))
+                        Ok(ParentLineKind::NestedEnd(Box::new(block)))
                     }
                     _ => {
                         l.push('\n');
@@ -1793,7 +1793,7 @@ impl ParentParser {
                         ));
                         let list = variant.to_list(marker.to_string(), items.to_vec())?;
                         *self = Self::Line;
-                        Ok(ParentLineKind::NestedEnd(list))
+                        Ok(ParentLineKind::NestedEnd(Box::new(list)))
                     }
                     ListLineKind::Principal(p) => {
                         principal.push_str(&p);
@@ -1833,10 +1833,10 @@ impl ParentParser {
                         }
                         let block = variant.to_block(delimiter.to_string(), mem::take(blocks));
                         *self = Self::Line;
-                        Ok(ParentLineKind::NestedEnd(block))
+                        Ok(ParentLineKind::NestedEnd(Box::new(block)))
                     }
                     ParentLineKind::NestedEnd(block) => {
-                        blocks.push(block);
+                        blocks.push(*block);
                         Ok(ParentLineKind::Nest)
                     }
                     ParentLineKind::Comment
@@ -1856,7 +1856,7 @@ impl ParentParser {
                     let block =
                         variant.to_leaf_with_delimiter(delimiter.to_string(), &lines.join("\n"));
                     *self = Self::Line;
-                    Ok(ParentLineKind::NestedEnd(block))
+                    Ok(ParentLineKind::NestedEnd(Box::new(block)))
                 }
                 _ => {
                     lines.push(line.to_string());
@@ -1866,7 +1866,7 @@ impl ParentParser {
             Self::Break(BreakVariant::Page) => match LineKind::parse(line) {
                 LineKind::Empty => {
                     *self = Self::Line;
-                    Ok(ParentLineKind::NestedEnd(Block::new_page_break()))
+                    Ok(ParentLineKind::NestedEnd(Box::new(Block::new_page_break())))
                 }
                 _ => {
                     *self = Self::Paragraph("<<<".to_string());
@@ -1876,7 +1876,9 @@ impl ParentParser {
             Self::Break(BreakVariant::Thematic) => match LineKind::parse(line) {
                 LineKind::Empty => {
                     *self = Self::Line;
-                    Ok(ParentLineKind::NestedEnd(Block::new_thematic_break()))
+                    Ok(ParentLineKind::NestedEnd(Box::new(
+                        Block::new_thematic_break(),
+                    )))
                 }
                 _ => {
                     *self = Self::Paragraph("'''".to_string());
@@ -1951,7 +1953,7 @@ pub(crate) enum ParentLineKind {
     Skip,
     Delimiter(String),
     Nest,
-    NestedEnd(Block),
+    NestedEnd(Box<Block>),
 }
 
 #[derive(Debug, Default)]
@@ -3492,16 +3494,18 @@ mod tests {
             let mut p = ParentParser::Line;
             assert_matches!(
                 p.parse_line("== Discrete Heading", 0),
-                Ok(ParentLineKind::NestedEnd(Block::Heading(DiscreteHeading {
-                    level,
-                    title: Inlines(title),
-                    ..
-                })))
-                    if level == 1
-                    && matches!(
-                        title.as_slice(),
-                        [Inline::Literal(InlineLiteral::Text(LiteralValue { value, .. }))]
-                            if value == "Discrete Heading"
+                Ok(ParentLineKind::NestedEnd(b))
+                    if matches!(&*b, Block::Heading(DiscreteHeading {
+                        level,
+                        title: Inlines(title),
+                        ..
+                    })
+                        if *level == 1
+                        && matches!(
+                            title.as_slice(),
+                            [Inline::Literal(InlineLiteral::Text(LiteralValue { value, .. }))]
+                                if value == "Discrete Heading"
+                        )
                     )
             );
             assert_matches!(p, ParentParser::Line);
