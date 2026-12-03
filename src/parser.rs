@@ -1,9 +1,7 @@
 use std::collections::HashMap;
 use std::mem;
 
-use crate::asg::block::{
-    AnyList, Block, DiscreteHeading, DlistItem, ListItem, Section, SectionBody,
-};
+use crate::asg::block::{Block, DiscreteHeading, DlistItem, ListItem, Section, SectionBody};
 use crate::LineKind;
 
 #[derive(Debug, Default)]
@@ -886,9 +884,7 @@ impl SectionParser {
                         ));
                         let list = variant.to_list(marker.to_string(), items.to_vec())?;
                         *self = Self::Line;
-                        Ok(SectionLineKind::NestedEnd(SectionBody::Block(
-                            Block::AnyList(list),
-                        )))
+                        Ok(SectionLineKind::NestedEnd(SectionBody::Block(list)))
                     }
                     ListLineKind::Principal(p) => {
                         principal.push_str(&p);
@@ -922,11 +918,9 @@ impl SectionParser {
                             Some(blocks.to_vec()),
                         )?);
                         let dlist =
-                            AnyList::new_description_list(marker.to_string(), mem::take(items))?;
+                            Block::new_description_list(marker.to_string(), mem::take(items))?;
                         *self = Self::Line;
-                        Ok(SectionLineKind::NestedEnd(SectionBody::Block(
-                            Block::AnyList(dlist),
-                        )))
+                        Ok(SectionLineKind::NestedEnd(SectionBody::Block(dlist)))
                     }
                     DlistLineKind::Principal(p) => {
                         if let Some(pr) = principal {
@@ -1084,9 +1078,9 @@ impl SectionParser {
                     &principal,
                     Some(blocks),
                 ));
-                Some(SectionBody::Block(Block::AnyList(
+                Some(SectionBody::Block(
                     variant.to_list(marker.to_string(), items.to_vec()).unwrap(),
-                )))
+                ))
             }
             Self::Dlist(parser, mut items, marker, terms, principal, mut blocks) => {
                 if let Some(body) = parser.finish() {
@@ -1101,9 +1095,9 @@ impl SectionParser {
                     )
                     .unwrap(),
                 );
-                AnyList::new_description_list(marker.to_string(), items)
+                Block::new_description_list(marker.to_string(), items)
                     .ok()
-                    .map(|d| SectionBody::Block(Block::AnyList(d)))
+                    .map(SectionBody::Block)
             }
             Self::DelimitedComment(delimiter) => {
                 eprintln!("WARN: unterminated: `{}`", delimiter);
@@ -1769,7 +1763,7 @@ impl ParentParser {
                         ));
                         let list = variant.to_list(marker.to_string(), items.to_vec())?;
                         *self = Self::Line;
-                        Ok(ParentLineKind::NestedEnd(Block::AnyList(list)))
+                        Ok(ParentLineKind::NestedEnd(list))
                     }
                     ListLineKind::Principal(p) => {
                         principal.push_str(&p);
@@ -1877,9 +1871,7 @@ impl ParentParser {
                     principal,
                     Some(blocks),
                 ));
-                Some(Block::AnyList(
-                    variant.to_list(marker.to_string(), items).unwrap(),
-                ))
+                variant.to_list(marker.to_string(), items).ok()
             }
             Self::Dlist(parser, items, marker, terms, principal, blocks) => {
                 let mut items = items.to_vec();
@@ -1896,9 +1888,7 @@ impl ParentParser {
                     )
                     .unwrap(),
                 );
-                AnyList::new_description_list(marker.to_string(), items)
-                    .ok()
-                    .map(Block::AnyList)
+                Block::new_description_list(marker.to_string(), items).ok()
             }
             Self::DelimitedComment(delimiter) => {
                 eprintln!("WARN: unterminated: `{}`", delimiter);
@@ -2118,12 +2108,9 @@ impl ListParser {
                         let list = variant.to_list(marker.to_string(), items.to_vec())?;
                         *self = Self::ListContinuation;
                         if count == 0 {
-                            Ok(ListLineKind::NestedEnd(Block::AnyList(list)))
+                            Ok(ListLineKind::NestedEnd(list))
                         } else {
-                            Ok(ListLineKind::ContinuationEnd(
-                                count - 1,
-                                Block::AnyList(list),
-                            ))
+                            Ok(ListLineKind::ContinuationEnd(count - 1, list))
                         }
                     }
                     ListLineKind::ContinuationEnd(count, child) => {
@@ -2136,12 +2123,9 @@ impl ListParser {
                         let list = variant.to_list(marker.to_string(), items.to_vec())?;
                         *self = Self::ListContinuation;
                         if count == 0 {
-                            Ok(ListLineKind::NestedEnd(Block::AnyList(list)))
+                            Ok(ListLineKind::NestedEnd(list))
                         } else {
-                            Ok(ListLineKind::ContinuationEnd(
-                                count - 1,
-                                Block::AnyList(list),
-                            ))
+                            Ok(ListLineKind::ContinuationEnd(count - 1, list))
                         }
                     }
                     ListLineKind::Principal(p) => {
@@ -2222,9 +2206,7 @@ impl ListParser {
                     principal,
                     Some(blocks),
                 ));
-                Some(Block::AnyList(
-                    variant.to_list(marker.to_string(), items).unwrap(),
-                ))
+                variant.to_list(marker.to_string(), items).ok()
             }
             Self::Delimited(parser, variant, delimiter, blocks) => {
                 let mut blocks = blocks.to_vec();
@@ -2399,15 +2381,12 @@ impl DlistParser {
                             Some(blocks.to_vec()),
                         )?);
                         let dlist =
-                            AnyList::new_description_list(marker.to_string(), mem::take(items))?;
+                            Block::new_description_list(marker.to_string(), mem::take(items))?;
                         *self = Self::ListContinuation;
                         if count == 0 {
-                            Ok(DlistLineKind::NestedEnd(Block::AnyList(dlist)))
+                            Ok(DlistLineKind::NestedEnd(dlist))
                         } else {
-                            Ok(DlistLineKind::ContinuationEnd(
-                                count - 1,
-                                Block::AnyList(dlist),
-                            ))
+                            Ok(DlistLineKind::ContinuationEnd(count - 1, dlist))
                         }
                     }
                     DlistLineKind::ContinuationEnd(count, child) => {
@@ -2419,15 +2398,12 @@ impl DlistParser {
                             Some(blocks.to_vec()),
                         )?);
                         let dlist =
-                            AnyList::new_description_list(marker.to_string(), mem::take(items))?;
+                            Block::new_description_list(marker.to_string(), mem::take(items))?;
                         *self = Self::ListContinuation;
                         if count == 0 {
-                            Ok(DlistLineKind::NestedEnd(Block::AnyList(dlist)))
+                            Ok(DlistLineKind::NestedEnd(dlist))
                         } else {
-                            Ok(DlistLineKind::ContinuationEnd(
-                                count - 1,
-                                Block::AnyList(dlist),
-                            ))
+                            Ok(DlistLineKind::ContinuationEnd(count - 1, dlist))
                         }
                     }
                     DlistLineKind::Principal(p) => {
@@ -2493,9 +2469,7 @@ impl DlistParser {
                     )
                     .unwrap(),
                 );
-                AnyList::new_description_list(marker.to_string(), items)
-                    .ok()
-                    .map(Block::AnyList)
+                Block::new_description_list(marker.to_string(), items).ok()
             }
             Self::Delimited(parser, variant, delimiter, blocks) => {
                 let mut blocks = blocks.to_vec();
@@ -2533,11 +2507,11 @@ pub(crate) enum ListVariant {
     Unordered,
 }
 impl ListVariant {
-    fn to_list(&self, marker: String, items: Vec<ListItem>) -> Result<AnyList, String> {
+    fn to_list(&self, marker: String, items: Vec<ListItem>) -> Result<Block, String> {
         match self {
-            Self::Callout => AnyList::new_callout_list(marker, items),
-            Self::Ordered => AnyList::new_ordered_list(marker, items),
-            Self::Unordered => AnyList::new_unordered_list(marker, items),
+            Self::Callout => Block::new_callout_list(marker, items),
+            Self::Ordered => Block::new_ordered_list(marker, items),
+            Self::Unordered => Block::new_unordered_list(marker, items),
         }
     }
 }

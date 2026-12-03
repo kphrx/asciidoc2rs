@@ -1,5 +1,5 @@
 use asciidoc2rs::asg::block::{
-    AnyList, Author, Block, DlistItem, Document, LeafBlock, ListItem, ListVariant, SectionBody,
+    Author, Block, Dlist, DlistItem, Document, LeafBlock, List, ListBody, ListItem, SectionBody,
     TitleAndAuthors,
 };
 use asciidoc2rs::asg::{Inline, InlineLiteral, Inlines, LiteralValue};
@@ -316,17 +316,12 @@ fn illegal_level_skipped_section_block() {
 fn unordered_list() {
     let document = parse("* item 1\n* item 2\n  * item 3").unwrap();
 
-    let Some(SectionBody::Block(Block::AnyList(AnyList::List {
-        variant,
-        marker,
-        items,
-        ..
-    }))) = document.blocks.first()
+    let Some(SectionBody::Block(Block::List(List::Unordered(ListBody { marker, items, .. })))) =
+        document.blocks.first()
     else {
         panic!("cannot call");
     };
 
-    assert_matches!(variant, ListVariant::Unordered);
     assert_eq!("*", marker);
 
     assert_eq!(3, items.len());
@@ -364,7 +359,7 @@ fn description_list() {
         parse("term 1:: description 1\nterm 2::  description 2\nterm 3::\n    description 3-4")
             .unwrap();
 
-    let Some(SectionBody::Block(Block::AnyList(AnyList::Dlist { marker, items, .. }))) =
+    let Some(SectionBody::Block(Block::Dlist(Dlist { marker, items, .. }))) =
         document.blocks.first()
     else {
         panic!("cannot call");

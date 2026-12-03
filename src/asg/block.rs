@@ -2,6 +2,7 @@ mod block_break;
 mod block_leaf;
 mod block_macro;
 mod block_parent;
+mod description_list;
 mod discrete_heading;
 mod document;
 mod list;
@@ -11,6 +12,7 @@ pub use block_break::*;
 pub use block_leaf::*;
 pub use block_macro::*;
 pub use block_parent::*;
+pub use description_list::*;
 pub use discrete_heading::*;
 pub use document::*;
 pub use list::*;
@@ -35,5 +37,6 @@ pub enum Block {
     Macro(BlockMacro),
     Break(Break),
     Heading(DiscreteHeading),
-    AnyList(AnyList),
+    List(List),
+    Dlist(Dlist),
 }
