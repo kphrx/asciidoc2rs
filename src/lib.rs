@@ -147,16 +147,16 @@ impl LineKind {
         if let Some((marker, principal)) = line.trim_start_matches(['\t', ' ']).split_once(". ") {
             let principal = principal.trim_start_matches(' ').to_string();
 
-            if !marker.contains(|c: char| !c.is_ascii_digit()) && !marker.starts_with('0') {
-                return Self::OffsetOrderedListMarker {
-                    offset: usize::from_str(marker).unwrap(),
+            if marker.is_empty() || !marker.contains(|c: char| c != '.') {
+                return Self::OrderedListMarker {
+                    marker: format!("{}.", marker),
                     principal,
                 };
             }
 
-            if !marker.contains(|c: char| c != '.') {
-                return Self::OrderedListMarker {
-                    marker: format!("{}.", marker),
+            if !marker.contains(|c: char| !c.is_ascii_digit()) && !marker.starts_with('0') {
+                return Self::OffsetOrderedListMarker {
+                    offset: usize::from_str(marker).unwrap(),
                     principal,
                 };
             }
@@ -839,6 +839,10 @@ mod tests {
 
     #[test]
     fn line_kind_ordered_list() {
+        assert_matches!(
+            LineKind::parse("\t\t. ordered list"),
+            LineKind::OrderedListMarker { marker, principal }
+                if marker == "." && principal == "ordered list");
         assert_matches!(
             LineKind::parse("\t\t... ordered list"),
             LineKind::OrderedListMarker { marker, principal }
