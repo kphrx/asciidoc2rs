@@ -1,8 +1,7 @@
-use serde::{Deserialize, Serialize};
-use serde_with_macros::skip_serializing_none;
-
 use super::{Block, BlockInfo};
 use crate::asg::Inlines;
+use serde::{Deserialize, Serialize};
+use serde_with_macros::skip_serializing_none;
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(tag = "name", rename_all = "lowercase")]

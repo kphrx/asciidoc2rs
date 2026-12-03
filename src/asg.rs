@@ -1,14 +1,11 @@
 pub mod block;
 mod inlines;
 mod non_empty_vec;
-
-use std::num::NonZeroUsize;
-
 pub use inlines::*;
 pub use non_empty_vec::NonEmptyVec;
-
 use serde::{Deserialize, Serialize};
 use serde_with_macros::skip_serializing_none;
+use std::num::NonZeroUsize;
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(

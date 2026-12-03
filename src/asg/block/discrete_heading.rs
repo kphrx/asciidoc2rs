@@ -1,7 +1,6 @@
-use serde::{Deserialize, Serialize};
-
 use super::BlockInfo;
 use crate::asg::Inlines;
+use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(tag = "name", rename = "heading")]

@@ -1,8 +1,7 @@
-use serde::{Deserialize, Serialize};
-use serde_with_macros::skip_serializing_none;
-
 use super::{BlockInfo, SectionBody};
 use crate::asg::{Inlines, Location};
+use serde::{Deserialize, Serialize};
+use serde_with_macros::skip_serializing_none;
 
 use std::collections::HashMap;
 

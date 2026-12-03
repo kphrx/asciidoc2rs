@@ -1,7 +1,6 @@
+use crate::asg::Location;
 use serde::{Deserialize, Serialize};
 use serde_with_macros::skip_serializing_none;
-
-use crate::asg::Location;
 
 #[derive(Serialize, Deserialize, Debug, Default, Clone)]
 pub struct Inlines(pub Vec<Inline>);

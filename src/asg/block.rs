@@ -7,7 +7,7 @@ mod discrete_heading;
 mod document;
 mod list;
 mod section;
-
+use super::{Inlines, Location};
 pub use block_break::*;
 pub use block_leaf::*;
 pub use block_macro::*;
@@ -17,9 +17,6 @@ pub use discrete_heading::*;
 pub use document::*;
 pub use list::*;
 pub use section::*;
-
-use super::{Inlines, Location};
-
 use serde::{Deserialize, Serialize};
 use serde_with_macros::skip_serializing_none;
 

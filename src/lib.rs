@@ -2,12 +2,9 @@
 
 pub mod asg;
 mod parser;
-
-use parser::{HeaderLineKind, HeaderParser, SectionLineKind, SectionParser};
-
 use asg::block::{Author, Document, DocumentHeader, SectionOrBlock, TitleAndAuthors};
 use asg::Inlines;
-
+use parser::{HeaderLineKind, HeaderParser, SectionLineKind, SectionParser};
 use std::collections::HashMap;
 use std::error::Error;
 use std::mem;

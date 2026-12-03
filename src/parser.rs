@@ -1,10 +1,9 @@
-use std::collections::HashMap;
-use std::mem;
-
 use crate::asg::block::{
     Block, DiscreteHeading, DlistItem, ListItem, NonSectionBlockBody, Section, SectionOrBlock,
 };
 use crate::LineKind;
+use std::collections::HashMap;
+use std::mem;
 
 #[derive(Debug, Default)]
 pub(crate) enum HeaderParser {
