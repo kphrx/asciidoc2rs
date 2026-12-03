@@ -22,6 +22,7 @@ impl Document {
             info: BlockInfo {
                 id: None,
                 reftext: None,
+                metadata: None,
                 location: None,
             },
             header,

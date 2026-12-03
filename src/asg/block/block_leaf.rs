@@ -84,6 +84,7 @@ impl LeafBody {
             info: BlockInfo {
                 id: None,
                 reftext: None,
+                metadata: None,
                 location: None,
             },
             title: None,
@@ -97,6 +98,7 @@ impl LeafBody {
             info: BlockInfo {
                 id: None,
                 reftext: None,
+                metadata: None,
                 location: None,
             },
             title: None,

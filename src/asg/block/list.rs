@@ -27,6 +27,7 @@ impl List {
                 info: BlockInfo {
                     id: None,
                     reftext: None,
+                    metadata: None,
                     location: None,
                 },
                 title: None,
@@ -42,6 +43,7 @@ impl List {
                 info: BlockInfo {
                     id: None,
                     reftext: None,
+                    metadata: None,
                     location: None,
                 },
                 title: None,
@@ -57,6 +59,7 @@ impl List {
                 info: BlockInfo {
                     id: None,
                     reftext: None,
+                    metadata: None,
                     location: None,
                 },
                 title: None,
@@ -88,6 +91,7 @@ impl ListItem {
             info: BlockInfo {
                 id: None,
                 reftext: None,
+                metadata: None,
                 location: None,
             },
             title: None,

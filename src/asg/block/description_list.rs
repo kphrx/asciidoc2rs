@@ -19,6 +19,7 @@ impl Dlist {
             info: BlockInfo {
                 id: None,
                 reftext: None,
+                metadata: None,
                 location: None,
             },
             title: None,
@@ -56,6 +57,7 @@ impl DlistItem {
             info: BlockInfo {
                 id: None,
                 reftext: None,
+                metadata: None,
                 location: None,
             },
             title: None,

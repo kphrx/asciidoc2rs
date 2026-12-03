@@ -23,6 +23,7 @@ impl Section {
             info: BlockInfo {
                 id: None,
                 reftext: None,
+                metadata: None,
                 location: None,
             },
             title: Inlines::new_with_text(heading),

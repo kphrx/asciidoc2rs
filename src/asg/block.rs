@@ -19,6 +19,7 @@ pub use list::*;
 pub use section::*;
 use serde::{Deserialize, Serialize};
 use serde_with_macros::skip_serializing_none;
+use std::collections::HashMap;
 
 #[derive(Serialize, Deserialize, Debug, Default)]
 pub struct SectionBody(pub Vec<SectionOrBlock>);
@@ -49,6 +50,18 @@ pub enum Block {
 pub struct BlockInfo {
     id: Option<String>,
     reftext: Option<Inlines>,
-    // metadata,
+    metadata: Option<BlockMetadata>,
+    location: Option<Location>,
+}
+
+#[skip_serializing_none]
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct BlockMetadata {
+    #[serde(default)]
+    attributes: HashMap<String, String>,
+    #[serde(default)]
+    options: Vec<String>,
+    #[serde(default)]
+    roles: Vec<String>,
     location: Option<Location>,
 }

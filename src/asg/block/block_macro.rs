@@ -44,6 +44,7 @@ impl MacroBody {
             info: BlockInfo {
                 id: None,
                 reftext: None,
+                metadata: None,
                 location: None,
             },
             title: None,
@@ -55,6 +56,7 @@ impl MacroBody {
             info: BlockInfo {
                 id: None,
                 reftext: None,
+                metadata: None,
                 location: None,
             },
             title: None,
