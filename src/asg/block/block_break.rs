@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 use serde_with_macros::skip_serializing_none;
 
-use super::Block;
-use crate::asg::{Location, NodeType};
+use super::{Block, BlockInfo};
+use crate::asg::Inlines;
 
 #[skip_serializing_none]
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -14,15 +14,23 @@ pub enum Break {
 impl Break {
     fn new_page() -> Self {
         Self::Page(BreakInfo {
-            node_type: NodeType::Block,
-            location: None,
+            info: BlockInfo {
+                id: None,
+                reftext: None,
+                location: None,
+            },
+            title: None,
         })
     }
 
     fn new_thematic() -> Self {
         Self::Thematic(BreakInfo {
-            node_type: NodeType::Block,
-            location: None,
+            info: BlockInfo {
+                id: None,
+                reftext: None,
+                location: None,
+            },
+            title: None,
         })
     }
 }
@@ -30,9 +38,9 @@ impl Break {
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(tag = "name", rename = "break")]
 pub struct BreakInfo {
-    #[serde(rename = "type")]
-    node_type: NodeType,
-    location: Option<Location>,
+    #[serde(flatten)]
+    info: BlockInfo,
+    title: Option<Inlines>,
 }
 
 impl Block {

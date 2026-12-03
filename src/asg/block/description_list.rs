@@ -1,28 +1,29 @@
 use serde::{Deserialize, Serialize};
 use serde_with_macros::skip_serializing_none;
 
-use super::NonSectionBlockBody;
-use crate::asg::block::Block;
-use crate::asg::{Inlines, Location, NodeType, NonEmptyVec};
+use super::{Block, BlockInfo, NonSectionBlockBody};
+use crate::asg::{Inlines, NonEmptyVec};
 
 #[skip_serializing_none]
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(tag = "name", rename = "dlist")]
 pub struct Dlist {
-    #[serde(rename = "type")]
-    node_type: NodeType,
-    pub marker: String,
+    #[serde(flatten)]
+    info: BlockInfo,
     title: Option<Inlines>,
-    location: Option<Location>,
+    pub marker: String,
     pub items: NonEmptyVec<DlistItem>,
 }
 impl Dlist {
     fn new(marker: String, items: Vec<DlistItem>) -> Result<Self, String> {
         NonEmptyVec::try_from(items).map(|i| Self {
-            node_type: NodeType::Block,
-            marker,
+            info: BlockInfo {
+                id: None,
+                reftext: None,
+                location: None,
+            },
             title: None,
-            location: None,
+            marker,
             items: i,
         })
     }
@@ -32,12 +33,12 @@ impl Dlist {
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(tag = "name", rename = "dlistItem")]
 pub struct DlistItem {
-    #[serde(rename = "type")]
-    node_type: NodeType,
+    #[serde(flatten)]
+    info: BlockInfo,
+    title: Option<Inlines>,
     marker: String,
     pub principal: Option<Inlines>,
-    blocks: Option<Vec<NonSectionBlockBody>>,
-    location: Option<Location>,
+    blocks: Option<NonSectionBlockBody>,
     terms: NonEmptyVec<Inlines>,
 }
 impl DlistItem {
@@ -45,7 +46,7 @@ impl DlistItem {
         marker: String,
         terms: Vec<String>,
         principal: Option<String>,
-        blocks: Option<Vec<NonSectionBlockBody>>,
+        blocks: Option<Vec<Block>>,
     ) -> Result<Self, String> {
         let t: Vec<Inlines> = terms
             .into_iter()
@@ -53,11 +54,15 @@ impl DlistItem {
             .collect();
 
         Ok(Self {
-            node_type: NodeType::Block,
+            info: BlockInfo {
+                id: None,
+                reftext: None,
+                location: None,
+            },
+            title: None,
             marker,
             principal: principal.map(|p| Inlines::new_with_text(&p)),
-            blocks,
-            location: None,
+            blocks: blocks.map(NonSectionBlockBody),
             terms: NonEmptyVec::try_from(t)?,
         })
     }

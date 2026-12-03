@@ -1,23 +1,26 @@
 use serde::{Deserialize, Serialize};
 
-use crate::asg::{Inlines, Location, NodeType};
+use super::BlockInfo;
+use crate::asg::Inlines;
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(tag = "name", rename = "heading")]
 pub struct DiscreteHeading {
-    #[serde(rename = "type")]
-    node_type: NodeType,
-    pub level: usize,
+    #[serde(flatten)]
+    info: BlockInfo,
     pub title: Inlines,
-    location: Option<Location>,
+    pub level: usize,
 }
 impl DiscreteHeading {
     pub(crate) fn new(level: usize, heading: &str) -> Self {
         Self {
-            node_type: NodeType::Block,
+            info: BlockInfo {
+                id: None,
+                reftext: None,
+                location: None,
+            },
             title: Inlines::new_with_text(heading),
             level,
-            location: None,
         }
     }
 }

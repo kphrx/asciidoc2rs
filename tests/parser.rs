@@ -1,5 +1,5 @@
 use asciidoc2rs::asg::block::{
-    Author, Block, Dlist, DlistItem, Document, LeafBlock, List, ListBody, ListItem, SectionBody,
+    Author, Block, Dlist, DlistItem, Document, LeafBlock, List, ListBody, ListItem, SectionOrBlock,
     TitleAndAuthors,
 };
 use asciidoc2rs::asg::{Inline, InlineLiteral, Inlines, LiteralValue};
@@ -46,7 +46,7 @@ fn document_header() {
         Some("https://my-git-repo.com".to_owned()),
     );
     assert_eq!(Some(attrs), document.header.map(|h| h.attributes));
-    assert_eq!(1, document.blocks.len());
+    assert_eq!(1, document.blocks.0.len());
 }
 
 #[test]
@@ -137,16 +137,16 @@ fn trim_prefix_char_revision_line() {
 fn paragraph_blocks() {
     let document = parse("Paragraphs don't require any special markup in AsciiDoc.\nA paragraph is just one or more lines of consecutive text.\n\nTo begin a new paragraph, separate it by at least one empty line from the previous paragraph or block.").unwrap();
 
-    assert_eq!(2, document.blocks.len());
+    assert_eq!(2, document.blocks.0.len());
 }
 
 #[test]
 fn section_block() {
     let document = parse("== Level 1 Section Title\n\n=== Level 2 Section Title\n\n==== Level 3 Section Title\n\n===== Level 4 Section Title\n\n====== Level 5 Section Title\n\n== Another Level 1 Section Title").unwrap();
 
-    assert_eq!(2, document.blocks.len());
+    assert_eq!(2, document.blocks.0.len());
 
-    let Some(SectionBody::Section(level1_section)) = document.blocks.first() else {
+    let Some(SectionOrBlock::Section(level1_section)) = document.blocks.0.first() else {
         panic!("cannot call");
     };
     assert_matches!(
@@ -157,8 +157,8 @@ fn section_block() {
                 [Inline::Literal(InlineLiteral::Text(LiteralValue { value, .. }))]
                     if value == "Level 1 Section Title")
     );
-    assert_eq!(1, level1_section.blocks.len());
-    let Some(SectionBody::Section(level2_section)) = level1_section.blocks.first() else {
+    assert_eq!(1, level1_section.blocks.0.len());
+    let Some(SectionOrBlock::Section(level2_section)) = level1_section.blocks.0.first() else {
         panic!("cannot call");
     };
     assert_matches!(
@@ -169,8 +169,8 @@ fn section_block() {
                 [Inline::Literal(InlineLiteral::Text(LiteralValue { value, .. }))]
                     if value == "Level 2 Section Title")
     );
-    assert_eq!(1, level2_section.blocks.len());
-    let Some(SectionBody::Section(level3_section)) = level2_section.blocks.first() else {
+    assert_eq!(1, level2_section.blocks.0.len());
+    let Some(SectionOrBlock::Section(level3_section)) = level2_section.blocks.0.first() else {
         panic!("cannot call");
     };
     assert_matches!(
@@ -181,8 +181,8 @@ fn section_block() {
                 [Inline::Literal(InlineLiteral::Text(LiteralValue { value, .. }))]
                     if value == "Level 3 Section Title")
     );
-    assert_eq!(1, level3_section.blocks.len());
-    let Some(SectionBody::Section(level4_section)) = level3_section.blocks.first() else {
+    assert_eq!(1, level3_section.blocks.0.len());
+    let Some(SectionOrBlock::Section(level4_section)) = level3_section.blocks.0.first() else {
         panic!("cannot call");
     };
     assert_matches!(
@@ -193,8 +193,8 @@ fn section_block() {
                 [Inline::Literal(InlineLiteral::Text(LiteralValue { value, .. }))]
                     if value == "Level 4 Section Title")
     );
-    assert_eq!(1, level4_section.blocks.len());
-    let Some(SectionBody::Section(level5_section)) = level4_section.blocks.first() else {
+    assert_eq!(1, level4_section.blocks.0.len());
+    let Some(SectionOrBlock::Section(level5_section)) = level4_section.blocks.0.first() else {
         panic!("cannot call");
     };
     assert_matches!(
@@ -205,9 +205,9 @@ fn section_block() {
                 [Inline::Literal(InlineLiteral::Text(LiteralValue { value, .. }))]
                     if value == "Level 5 Section Title")
     );
-    assert_eq!(0, level5_section.blocks.len());
+    assert_eq!(0, level5_section.blocks.0.len());
 
-    let Some(SectionBody::Section(another_level1_section)) = document.blocks.last() else {
+    let Some(SectionOrBlock::Section(another_level1_section)) = document.blocks.0.last() else {
         panic!("cannot call");
     };
     assert_matches!(
@@ -218,16 +218,16 @@ fn section_block() {
                 [Inline::Literal(InlineLiteral::Text(LiteralValue { value, .. }))]
                     if value == "Another Level 1 Section Title")
     );
-    assert_eq!(0, another_level1_section.blocks.len());
+    assert_eq!(0, another_level1_section.blocks.0.len());
 }
 
 #[test]
 fn nested_section_block() {
     let document = parse("== First Section\n\nContent of first section\n\n=== Nested Section\n\nContent of nested section\n\n== Second Section\n\nContent of second section").unwrap();
 
-    assert_eq!(2, document.blocks.len());
+    assert_eq!(2, document.blocks.0.len());
 
-    let Some(SectionBody::Section(first_section)) = document.blocks.first() else {
+    let Some(SectionOrBlock::Section(first_section)) = document.blocks.0.first() else {
         panic!("cannot call");
     };
     assert_matches!(
@@ -238,10 +238,11 @@ fn nested_section_block() {
                 [Inline::Literal(InlineLiteral::Text(LiteralValue { value, .. }))]
                     if value == "First Section")
     );
-    assert_eq!(2, first_section.blocks.len());
-    let Some(SectionBody::Block(Block::Leaf(LeafBlock::Paragraph(content_of_first_section)))) =
-        first_section.blocks.first()
-    else {
+    assert_eq!(2, first_section.blocks.0.len());
+    let Some(SectionOrBlock::Block(b)) = first_section.blocks.0.first() else {
+        panic!("cannot call");
+    };
+    let Block::Leaf(LeafBlock::Paragraph(ref content_of_first_section)) = **b else {
         panic!("cannot call");
     };
     assert_matches!(
@@ -253,7 +254,7 @@ fn nested_section_block() {
                     if value == "Content of first section")
     );
 
-    let Some(SectionBody::Section(nested_section)) = first_section.blocks.last() else {
+    let Some(SectionOrBlock::Section(nested_section)) = first_section.blocks.0.last() else {
         panic!("cannot call");
     };
     assert_matches!(
@@ -264,10 +265,11 @@ fn nested_section_block() {
                 [Inline::Literal(InlineLiteral::Text(LiteralValue { value, .. }))]
                     if value == "Nested Section")
     );
-    assert_eq!(1, nested_section.blocks.len());
-    let Some(SectionBody::Block(Block::Leaf(LeafBlock::Paragraph(content_of_nested_section)))) =
-        nested_section.blocks.first()
-    else {
+    assert_eq!(1, nested_section.blocks.0.len());
+    let Some(SectionOrBlock::Block(b)) = nested_section.blocks.0.first() else {
+        panic!("cannot call");
+    };
+    let Block::Leaf(LeafBlock::Paragraph(ref content_of_nested_section)) = **b else {
         panic!("cannot call");
     };
     assert_matches!(
@@ -279,7 +281,7 @@ fn nested_section_block() {
                     if value == "Content of nested section")
     );
 
-    let Some(SectionBody::Section(second_section)) = document.blocks.last() else {
+    let Some(SectionOrBlock::Section(second_section)) = document.blocks.0.last() else {
         panic!("cannot call");
     };
     assert_matches!(
@@ -290,10 +292,11 @@ fn nested_section_block() {
                 [Inline::Literal(InlineLiteral::Text(LiteralValue { value, .. }))]
                     if value == "Second Section")
     );
-    assert_eq!(1, second_section.blocks.len());
-    let Some(SectionBody::Block(Block::Leaf(LeafBlock::Paragraph(content_of_second_section)))) =
-        second_section.blocks.first()
-    else {
+    assert_eq!(1, second_section.blocks.0.len());
+    let Some(SectionOrBlock::Block(b)) = second_section.blocks.0.first() else {
+        panic!("cannot call");
+    };
+    let Block::Leaf(LeafBlock::Paragraph(ref content_of_second_section)) = **b else {
         panic!("cannot call");
     };
     assert_matches!(
@@ -316,8 +319,14 @@ fn illegal_level_skipped_section_block() {
 fn unordered_list() {
     let document = parse("* item 1\n* item 2\n  * item 3").unwrap();
 
-    let Some(SectionBody::Block(Block::List(List::Unordered(ListBody { marker, items, .. })))) =
-        document.blocks.first()
+    let Some(SectionOrBlock::Block(b)) = document.blocks.0.first() else {
+        panic!("cannot call");
+    };
+    let Block::List(List::Unordered(ListBody {
+        ref marker,
+        ref items,
+        ..
+    })) = **b
     else {
         panic!("cannot call");
     };
@@ -359,8 +368,14 @@ fn description_list() {
         parse("term 1:: description 1\nterm 2::  description 2\nterm 3::\n    description 3-4")
             .unwrap();
 
-    let Some(SectionBody::Block(Block::Dlist(Dlist { marker, items, .. }))) =
-        document.blocks.first()
+    let Some(SectionOrBlock::Block(b)) = document.blocks.0.first() else {
+        panic!("cannot call");
+    };
+    let Block::Dlist(Dlist {
+        ref marker,
+        ref items,
+        ..
+    }) = **b
     else {
         panic!("cannot call");
     };

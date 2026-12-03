@@ -5,7 +5,7 @@ mod parser;
 
 use parser::{HeaderLineKind, HeaderParser, SectionLineKind, SectionParser};
 
-use asg::block::{Author, Document, DocumentHeader, SectionBody, TitleAndAuthors};
+use asg::block::{Author, Document, DocumentHeader, SectionOrBlock, TitleAndAuthors};
 use asg::Inlines;
 
 use std::collections::HashMap;
@@ -698,7 +698,7 @@ impl<'input> Parser<'input> {
                     SectionLineKind::SectionEnd(section, 0, title) => {
                         match self.doctype {
                             Doctype::Book => {
-                                doc.blocks.push(SectionBody::Section(section));
+                                doc.blocks.0.push(SectionOrBlock::Section(section));
                                 *parser = SectionParser::Section(
                                     Default::default(),
                                     0,
@@ -712,7 +712,7 @@ impl<'input> Parser<'input> {
                         }
                     }
                     SectionLineKind::SectionEnd(section, l, title) => {
-                        doc.blocks.push(SectionBody::Section(section));
+                        doc.blocks.0.push(SectionOrBlock::Section(section));
                         *parser = SectionParser::Section(
                             Default::default(),
                             l,
@@ -722,7 +722,7 @@ impl<'input> Parser<'input> {
                         Ok(())
                     }
                     SectionLineKind::NestedEnd(block) => {
-                        doc.blocks.push(block);
+                        doc.blocks.0.push(block);
                         Ok(())
                     }
                     SectionLineKind::Skip | SectionLineKind::Comment | SectionLineKind::Nest => {
@@ -739,7 +739,7 @@ impl<'input> Parser<'input> {
                 if matches!(self.doctype, Doctype::Manpage) {
                     Err("require document title for doctype-manpage".to_string())
                 } else {
-                    Ok(Default::default())
+                    Ok(Document::new_with_header(None))
                 }
             }
             State::Header(_, header) => {
@@ -757,7 +757,7 @@ impl<'input> Parser<'input> {
             }
             State::Body(parser, mut doc) => {
                 if let Some(body) = parser.finish() {
-                    doc.blocks.push(body);
+                    doc.blocks.0.push(body);
                 }
                 Ok(*doc)
             }

@@ -1,28 +1,32 @@
 use serde::{Deserialize, Serialize};
 use serde_with_macros::skip_serializing_none;
 
-use super::SectionBody;
-use crate::asg::{Inlines, Location, NodeType};
+use super::{BlockInfo, SectionBody};
+use crate::asg::{Inlines, Location};
 
 use std::collections::HashMap;
 
 #[skip_serializing_none]
-#[derive(Serialize, Deserialize, Debug, Default)]
+#[derive(Serialize, Deserialize, Debug)]
 #[serde(tag = "name", rename = "document")]
 pub struct Document {
-    #[serde(rename = "type")]
-    node_type: NodeType,
+    #[serde(flatten)]
+    info: BlockInfo,
     #[serde(flatten)]
     pub header: Option<DocumentHeader>,
     #[serde(default)]
-    pub blocks: Vec<SectionBody>,
-    location: Option<Location>,
+    pub blocks: SectionBody,
 }
 impl Document {
     pub(crate) fn new_with_header(header: Option<DocumentHeader>) -> Self {
         Self {
+            info: BlockInfo {
+                id: None,
+                reftext: None,
+                location: None,
+            },
             header,
-            ..Default::default()
+            blocks: Default::default(),
         }
     }
 }

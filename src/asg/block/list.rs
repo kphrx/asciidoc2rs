@@ -1,9 +1,8 @@
 use serde::{Deserialize, Serialize};
 use serde_with_macros::skip_serializing_none;
 
-use super::NonSectionBlockBody;
-use crate::asg::block::Block;
-use crate::asg::{Inlines, Location, NodeType, NonEmptyVec};
+use super::{Block, BlockInfo, NonSectionBlockBody};
+use crate::asg::{Inlines, NonEmptyVec};
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(tag = "variant", rename_all = "lowercase")]
@@ -16,21 +15,23 @@ pub enum List {
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(tag = "name", rename = "list")]
 pub struct ListBody {
-    #[serde(rename = "type")]
-    node_type: NodeType,
-    pub marker: String,
+    #[serde(flatten)]
+    info: BlockInfo,
     title: Option<Inlines>,
-    location: Option<Location>,
+    pub marker: String,
     pub items: NonEmptyVec<ListItem>,
 }
 impl List {
     fn new_callout(marker: String, items: Vec<ListItem>) -> Result<Self, String> {
         NonEmptyVec::try_from(items).map(|i| {
             Self::Callout(ListBody {
-                node_type: NodeType::Block,
-                marker,
+                info: BlockInfo {
+                    id: None,
+                    reftext: None,
+                    location: None,
+                },
                 title: None,
-                location: None,
+                marker,
                 items: i,
             })
         })
@@ -39,10 +40,13 @@ impl List {
     fn new_ordered(marker: String, items: Vec<ListItem>) -> Result<Self, String> {
         NonEmptyVec::try_from(items).map(|i| {
             Self::Ordered(ListBody {
-                node_type: NodeType::Block,
-                marker,
+                info: BlockInfo {
+                    id: None,
+                    reftext: None,
+                    location: None,
+                },
                 title: None,
-                location: None,
+                marker,
                 items: i,
             })
         })
@@ -51,10 +55,13 @@ impl List {
     fn new_unordered(marker: String, items: Vec<ListItem>) -> Result<Self, String> {
         NonEmptyVec::try_from(items).map(|i| {
             Self::Unordered(ListBody {
-                node_type: NodeType::Block,
-                marker,
+                info: BlockInfo {
+                    id: None,
+                    reftext: None,
+                    location: None,
+                },
                 title: None,
-                location: None,
+                marker,
                 items: i,
             })
         })
@@ -65,25 +72,29 @@ impl List {
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(tag = "name", rename = "listItem")]
 pub struct ListItem {
-    #[serde(rename = "type")]
-    node_type: NodeType,
+    #[serde(flatten)]
+    info: BlockInfo,
+    title: Option<Inlines>,
     marker: String,
     pub principal: Inlines,
-    blocks: Option<Vec<NonSectionBlockBody>>,
-    location: Option<Location>,
+    blocks: Option<NonSectionBlockBody>,
 }
 impl ListItem {
     pub(crate) fn new_with_blocks(
         marker: String,
         principal: &str,
-        blocks: Option<Vec<NonSectionBlockBody>>,
+        blocks: Option<Vec<Block>>,
     ) -> Self {
         Self {
-            node_type: NodeType::Block,
+            info: BlockInfo {
+                id: None,
+                reftext: None,
+                location: None,
+            },
+            title: None,
             marker,
             principal: Inlines::new_with_text(principal),
-            blocks,
-            location: None,
+            blocks: blocks.map(NonSectionBlockBody),
         }
     }
 }

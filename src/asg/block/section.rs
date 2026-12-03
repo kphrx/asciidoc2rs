@@ -1,27 +1,34 @@
 use serde::{Deserialize, Serialize};
 use serde_with_macros::skip_serializing_none;
 
-use super::SectionBody;
-use crate::asg::{Inlines, Location, NodeType};
+use super::{BlockInfo, SectionBody, SectionOrBlock};
+use crate::asg::Inlines;
 
 #[skip_serializing_none]
-#[derive(Serialize, Deserialize, Debug, Default)]
+#[derive(Serialize, Deserialize, Debug)]
 #[serde(tag = "name", rename = "section")]
 pub struct Section {
-    #[serde(rename = "type")]
-    node_type: NodeType,
+    #[serde(flatten)]
+    info: BlockInfo,
     pub title: Inlines,
     pub level: usize,
-    pub blocks: Vec<SectionBody>,
-    location: Option<Location>,
+    pub blocks: SectionBody,
 }
 impl Section {
-    pub(crate) fn new_with_blocks(level: usize, heading: &str, blocks: Vec<SectionBody>) -> Self {
+    pub(crate) fn new_with_blocks(
+        level: usize,
+        heading: &str,
+        blocks: Vec<SectionOrBlock>,
+    ) -> Self {
         Self {
+            info: BlockInfo {
+                id: None,
+                reftext: None,
+                location: None,
+            },
             title: Inlines::new_with_text(heading),
             level,
-            blocks,
-            ..Default::default()
+            blocks: SectionBody(blocks),
         }
     }
 }

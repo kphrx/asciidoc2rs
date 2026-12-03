@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 use std::mem;
 
-use crate::asg::block::{Block, DiscreteHeading, DlistItem, ListItem, Section, SectionBody};
+use crate::asg::block::{
+    Block, DiscreteHeading, DlistItem, ListItem, NonSectionBlockBody, Section, SectionOrBlock,
+};
 use crate::LineKind;
 
 #[derive(Debug, Default)]
@@ -279,7 +281,7 @@ pub(crate) enum SectionParser {
         Option<String>,
         Vec<Block>,
     ),
-    Section(Box<SectionParser>, usize, String, Vec<SectionBody>),
+    Section(Box<SectionParser>, usize, String, Vec<SectionOrBlock>),
     DelimitedComment(String),
     Delimited(Box<ParentParser>, ParentVariant, String, Vec<Block>),
     DelimitedLeaf(LeafVariant, String, Vec<String>),
@@ -551,7 +553,9 @@ impl SectionParser {
                         )),
                         (n, t, _, _) => Err(format!("unsupported block macro: {}::{}[]", n, t)),
                     }?;
-                    Ok(SectionLineKind::NestedEnd(SectionBody::Block(block)))
+                    Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(Box::new(
+                        block,
+                    ))))
                 }
                 LineKind::PageBreak => {
                     if empty_count > 0 {
@@ -817,18 +821,24 @@ impl SectionParser {
                 LineKind::Empty => {
                     let p = Block::new_paragraph(l);
                     *self = Self::Line;
-                    Ok(SectionLineKind::NestedEnd(SectionBody::Block(p)))
+                    Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(Box::new(
+                        p,
+                    ))))
                 }
                 LineKind::CommentMarker => Ok(SectionLineKind::Skip),
                 LineKind::CommentDelimiter(delimiter) => {
                     let p = Block::new_paragraph(l);
                     *self = Self::DelimitedComment(delimiter);
-                    Ok(SectionLineKind::NestedEnd(SectionBody::Block(p)))
+                    Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(Box::new(
+                        p,
+                    ))))
                 }
                 LineKind::InterruptingLine => {
                     let p = Block::new_paragraph(l);
                     *self = Self::Paragraph(line.to_string());
-                    Ok(SectionLineKind::NestedEnd(SectionBody::Block(p)))
+                    Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(Box::new(
+                        p,
+                    ))))
                 }
                 _ => {
                     l.push('\n');
@@ -840,13 +850,17 @@ impl SectionParser {
                 LineKind::Empty => {
                     let p = Block::new_paragraph(l);
                     *self = Self::Line;
-                    Ok(SectionLineKind::NestedEnd(SectionBody::Block(p)))
+                    Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(Box::new(
+                        p,
+                    ))))
                 }
                 LineKind::CommentMarker => Ok(SectionLineKind::Comment),
                 LineKind::CommentDelimiter(delimiter) => {
                     let p = Block::new_paragraph(l);
                     *self = Self::DelimitedComment(delimiter);
-                    Ok(SectionLineKind::NestedEnd(SectionBody::Block(p)))
+                    Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(Box::new(
+                        p,
+                    ))))
                 }
                 _ => {
                     l.push('\n');
@@ -859,13 +873,17 @@ impl SectionParser {
                     LineKind::Empty => {
                         let block = variant.to_leaf(l);
                         *self = Self::Line;
-                        Ok(SectionLineKind::NestedEnd(SectionBody::Block(block)))
+                        Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(Box::new(
+                            block,
+                        ))))
                     }
                     LineKind::CommentMarker => Ok(SectionLineKind::Comment),
                     LineKind::CommentDelimiter(delimiter) => {
                         let block = variant.to_leaf(l);
                         *self = Self::DelimitedComment(delimiter);
-                        Ok(SectionLineKind::NestedEnd(SectionBody::Block(block)))
+                        Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(Box::new(
+                            block,
+                        ))))
                     }
                     _ => {
                         l.push('\n');
@@ -884,7 +902,9 @@ impl SectionParser {
                         ));
                         let list = variant.to_list(marker.to_string(), items.to_vec())?;
                         *self = Self::Line;
-                        Ok(SectionLineKind::NestedEnd(SectionBody::Block(list)))
+                        Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(Box::new(
+                            list,
+                        ))))
                     }
                     ListLineKind::Principal(p) => {
                         principal.push_str(&p);
@@ -920,7 +940,9 @@ impl SectionParser {
                         let dlist =
                             Block::new_description_list(marker.to_string(), mem::take(items))?;
                         *self = Self::Line;
-                        Ok(SectionLineKind::NestedEnd(SectionBody::Block(dlist)))
+                        Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(Box::new(
+                            dlist,
+                        ))))
                     }
                     DlistLineKind::Principal(p) => {
                         if let Some(pr) = principal {
@@ -960,7 +982,7 @@ impl SectionParser {
                     }
                     SectionLineKind::SectionEnd(nsec, l, t) => {
                         if *sl < l {
-                            blocks.push(SectionBody::Section(nsec));
+                            blocks.push(SectionOrBlock::Section(nsec));
                             **parser = SectionParser::Section(
                                 Default::default(),
                                 l,
@@ -969,7 +991,7 @@ impl SectionParser {
                             );
                             Ok(SectionLineKind::Nest)
                         } else {
-                            blocks.push(SectionBody::Section(nsec));
+                            blocks.push(SectionOrBlock::Section(nsec));
                             let sec = Section::new_with_blocks(*sl, title, mem::take(blocks));
                             *self = Self::Line; // end
                             Ok(SectionLineKind::SectionEnd(Box::new(sec), l, t))
@@ -999,7 +1021,9 @@ impl SectionParser {
                         }
                         let block = variant.to_block(delimiter.to_string(), mem::take(blocks));
                         *self = Self::Line;
-                        Ok(SectionLineKind::NestedEnd(SectionBody::Block(block)))
+                        Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(Box::new(
+                            block,
+                        ))))
                     }
                     ParentLineKind::NestedEnd(block) => {
                         blocks.push(block);
@@ -1022,7 +1046,9 @@ impl SectionParser {
                     let block =
                         variant.to_leaf_with_delimiter(delimiter.to_string(), &lines.join("\n"));
                     *self = Self::Line;
-                    Ok(SectionLineKind::NestedEnd(SectionBody::Block(block)))
+                    Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(Box::new(
+                        block,
+                    ))))
                 }
                 _ => {
                     lines.push(line.to_string());
@@ -1032,9 +1058,9 @@ impl SectionParser {
             Self::Break(BreakVariant::Page) => match LineKind::parse(line) {
                 LineKind::Empty => {
                     *self = Self::Line;
-                    Ok(SectionLineKind::NestedEnd(SectionBody::Block(
+                    Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(Box::new(
                         Block::new_page_break(),
-                    )))
+                    ))))
                 }
                 _ => {
                     *self = Self::Paragraph("<<<".to_string());
@@ -1044,9 +1070,9 @@ impl SectionParser {
             Self::Break(BreakVariant::Thematic) => match LineKind::parse(line) {
                 LineKind::Empty => {
                     *self = Self::Line;
-                    Ok(SectionLineKind::NestedEnd(SectionBody::Block(
+                    Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(Box::new(
                         Block::new_thematic_break(),
-                    )))
+                    ))))
                 }
                 _ => {
                     *self = Self::Paragraph("'''".to_string());
@@ -1056,19 +1082,21 @@ impl SectionParser {
         }
     }
 
-    pub(crate) fn finish(self) -> Option<SectionBody> {
+    pub(crate) fn finish(self) -> Option<SectionOrBlock> {
         match self {
             Self::Section(parser, level, title, mut blocks) => {
                 if let Some(body) = parser.finish() {
                     blocks.push(body);
                 }
 
-                Some(SectionBody::Section(Box::new(Section::new_with_blocks(
+                Some(SectionOrBlock::Section(Box::new(Section::new_with_blocks(
                     level, &title, blocks,
                 ))))
             }
             Self::Line => None,
-            Self::Paragraph(line) => Some(SectionBody::Block(Block::new_paragraph(&line))),
+            Self::Paragraph(line) => {
+                Some(SectionOrBlock::Block(Box::new(Block::new_paragraph(&line))))
+            }
             Self::List(parser, variant, mut items, marker, principal, mut blocks) => {
                 if let Some(body) = parser.finish() {
                     blocks.push(body);
@@ -1078,9 +1106,10 @@ impl SectionParser {
                     &principal,
                     Some(blocks),
                 ));
-                Some(SectionBody::Block(
-                    variant.to_list(marker.to_string(), items.to_vec()).unwrap(),
-                ))
+                variant
+                    .to_list(marker.to_string(), items.to_vec())
+                    .ok()
+                    .map(|l| SectionOrBlock::Block(Box::new(l)))
             }
             Self::Dlist(parser, mut items, marker, terms, principal, mut blocks) => {
                 if let Some(body) = parser.finish() {
@@ -1097,7 +1126,7 @@ impl SectionParser {
                 );
                 Block::new_description_list(marker.to_string(), items)
                     .ok()
-                    .map(SectionBody::Block)
+                    .map(|d| SectionOrBlock::Block(Box::new(d)))
             }
             Self::DelimitedComment(delimiter) => {
                 eprintln!("WARN: unterminated: `{}`", delimiter);
@@ -1108,13 +1137,15 @@ impl SectionParser {
                 if let Some(block) = parser.finish() {
                     blocks.push(block)
                 }
-                Some(SectionBody::Block(variant.to_block(delimiter, blocks)))
+                Some(SectionOrBlock::Block(Box::new(
+                    variant.to_block(delimiter, blocks),
+                )))
             }
             Self::DelimitedLeaf(variant, delimiter, lines) => {
                 eprintln!("WARN: unterminated: `{}`", delimiter);
-                Some(SectionBody::Block(
+                Some(SectionOrBlock::Block(Box::new(
                     variant.to_leaf_with_delimiter(delimiter, &lines.join("\n")),
-                ))
+                )))
             }
             _ => todo!("finish: SectionParser::{:?}", self),
         }
@@ -1128,7 +1159,7 @@ pub(crate) enum SectionLineKind {
     End(usize, String),
     SectionEnd(Box<Section>, usize, String),
     Nest,
-    NestedEnd(SectionBody),
+    NestedEnd(SectionOrBlock),
 }
 
 #[derive(Debug, Default)]
@@ -2531,15 +2562,15 @@ pub(crate) enum ParentVariant {
 impl ParentVariant {
     fn to_block(self, delimiter: String, blocks: Vec<Block>) -> Block {
         match self {
-            Self::Caution => Block::new_caution(delimiter, blocks),
-            Self::Important => Block::new_important(delimiter, blocks),
-            Self::Note => Block::new_note(delimiter, blocks),
-            Self::Tip => Block::new_tip(delimiter, blocks),
-            Self::Warning => Block::new_warning(delimiter, blocks),
-            Self::Example => Block::new_example(delimiter, blocks),
-            Self::Sidebar => Block::new_sidebar(delimiter, blocks),
-            Self::Quote => Block::new_quote(delimiter, blocks),
-            Self::Open => Block::new_open(delimiter, blocks),
+            Self::Caution => Block::new_caution(delimiter, NonSectionBlockBody(blocks)),
+            Self::Important => Block::new_important(delimiter, NonSectionBlockBody(blocks)),
+            Self::Note => Block::new_note(delimiter, NonSectionBlockBody(blocks)),
+            Self::Tip => Block::new_tip(delimiter, NonSectionBlockBody(blocks)),
+            Self::Warning => Block::new_warning(delimiter, NonSectionBlockBody(blocks)),
+            Self::Example => Block::new_example(delimiter, NonSectionBlockBody(blocks)),
+            Self::Sidebar => Block::new_sidebar(delimiter, NonSectionBlockBody(blocks)),
+            Self::Quote => Block::new_quote(delimiter, NonSectionBlockBody(blocks)),
+            Self::Open => Block::new_open(delimiter, NonSectionBlockBody(blocks)),
         }
     }
 }
@@ -3328,12 +3359,12 @@ mod tests {
             let mut p = SectionParser::Line;
             assert_matches!(
                 p.parse_line("image::sunset.jpg[]", 0, 0),
-                Ok(SectionLineKind::NestedEnd(SectionBody::Block(
-                    Block::Macro(BlockMacro::Image(MacroBody {
-                        target: Some(t),
-                        ..
-                    }))
-                ))) if t == "sunset.jpg"
+                Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(b)))
+                    if matches!(
+                        &*b,
+                        Block::Macro(BlockMacro::Image(MacroBody { target: Some(t), .. }))
+                            if t == "sunset.jpg"
+                    )
             );
             assert_matches!(p, SectionParser::Line);
         }
@@ -3343,12 +3374,12 @@ mod tests {
             let mut p = SectionParser::Line;
             assert_matches!(
                 p.parse_line("video::video-file.mp4[]", 0, 0),
-                Ok(SectionLineKind::NestedEnd(SectionBody::Block(
-                    Block::Macro(BlockMacro::Video(MacroBody {
-                        target: Some(t),
-                        ..
-                    }))
-                ))) if t == "video-file.mp4"
+                Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(b)))
+                    if matches!(
+                        &*b,
+                        Block::Macro(BlockMacro::Video(MacroBody { target: Some(t), .. }))
+                            if t == "video-file.mp4"
+                    )
             );
             assert_matches!(p, SectionParser::Line);
         }
@@ -3358,12 +3389,12 @@ mod tests {
             let mut p = SectionParser::Line;
             assert_matches!(
                 p.parse_line("audio::ocean-waves.wav[]", 0, 0),
-                Ok(SectionLineKind::NestedEnd(SectionBody::Block(
-                    Block::Macro(BlockMacro::Audio(MacroBody {
-                        target: Some(t),
-                        ..
-                    }))
-                ))) if t == "ocean-waves.wav"
+                Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(b)))
+                    if matches!(
+                        &*b,
+                        Block::Macro(BlockMacro::Audio(MacroBody { target: Some(t), .. }))
+                            if t == "ocean-waves.wav"
+                    )
             );
             assert_matches!(p, SectionParser::Line);
         }
@@ -3373,9 +3404,8 @@ mod tests {
             let mut p = SectionParser::Line;
             assert_matches!(
                 p.parse_line("toc::[]", 0, 0),
-                Ok(SectionLineKind::NestedEnd(SectionBody::Block(
-                    Block::Macro(BlockMacro::Toc(MacroBody { target: None, .. }))
-                )))
+                Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(b)))
+                    if matches!(*b, Block::Macro(BlockMacro::Toc(MacroBody { target: None, .. })))
             );
             assert_matches!(p, SectionParser::Line);
         }
@@ -3429,9 +3459,8 @@ mod tests {
             let mut p = SectionParser::Break(BreakVariant::Page);
             assert_matches!(
                 p.parse_line("", 0, 0),
-                Ok(SectionLineKind::NestedEnd(SectionBody::Block(
-                    Block::Break(Break::Page(BreakInfo { .. }))
-                )))
+                Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(b)))
+                    if matches!(*b, Block::Break(Break::Page(BreakInfo { .. })))
             );
             assert_matches!(p, SectionParser::Line);
         }
@@ -3441,9 +3470,8 @@ mod tests {
             let mut p = SectionParser::Break(BreakVariant::Thematic);
             assert_matches!(
                 p.parse_line("", 0, 0),
-                Ok(SectionLineKind::NestedEnd(SectionBody::Block(
-                    Block::Break(Break::Thematic(BreakInfo { .. }))
-                )))
+                Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(b)))
+                    if matches!(*b, Block::Break(Break::Thematic(BreakInfo { .. })))
             );
             assert_matches!(p, SectionParser::Line);
         }

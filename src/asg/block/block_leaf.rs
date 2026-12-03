@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 use serde_with_macros::skip_serializing_none;
 
-use super::Block;
-use crate::asg::{Inlines, Location, NodeType};
+use super::{Block, BlockInfo};
+use crate::asg::Inlines;
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(tag = "name", rename_all = "lowercase")]
@@ -71,33 +71,38 @@ pub(crate) enum LeafForm {
 #[skip_serializing_none]
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct LeafBody {
-    #[serde(rename = "type")]
-    node_type: NodeType,
+    #[serde(flatten)]
+    info: BlockInfo,
+    title: Option<Inlines>,
     #[serde(flatten)]
     pub(crate) form: Option<LeafForm>,
-    title: Option<Inlines>,
     pub inlines: Inlines,
-    location: Option<Location>,
 }
 
 impl LeafBody {
     fn new_text(text: &str) -> Self {
         Self {
-            node_type: NodeType::Block,
-            form: None,
+            info: BlockInfo {
+                id: None,
+                reftext: None,
+                location: None,
+            },
             title: None,
+            form: None,
             inlines: Inlines::new_with_text(text),
-            location: None,
         }
     }
 
     fn new_delimited_text(delimiter: String, text: &str) -> Self {
         Self {
-            node_type: NodeType::Block,
-            form: Some(LeafForm::Delimited(delimiter)),
+            info: BlockInfo {
+                id: None,
+                reftext: None,
+                location: None,
+            },
             title: None,
+            form: Some(LeafForm::Delimited(delimiter)),
             inlines: Inlines::new_with_text(text),
-            location: None,
         }
     }
 }

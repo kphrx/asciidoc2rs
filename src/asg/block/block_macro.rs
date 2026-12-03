@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 use serde_with_macros::skip_serializing_none;
 
-use super::Block;
-use crate::asg::{Inlines, Location, NodeType};
+use super::{Block, BlockInfo};
+use crate::asg::Inlines;
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(tag = "name", rename_all = "lowercase")]
@@ -34,27 +34,32 @@ impl BlockMacro {
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(tag = "form", rename = "macro")]
 pub struct MacroBody {
-    #[serde(rename = "type")]
-    node_type: NodeType,
-    pub(crate) target: Option<String>,
+    #[serde(flatten)]
+    info: BlockInfo,
     title: Option<Inlines>,
-    location: Option<Location>,
+    pub(crate) target: Option<String>,
 }
 impl MacroBody {
     fn new() -> Self {
         Self {
-            node_type: NodeType::Block,
-            target: None,
+            info: BlockInfo {
+                id: None,
+                reftext: None,
+                location: None,
+            },
             title: None,
-            location: None,
+            target: None,
         }
     }
     fn new_with_target(target: String) -> Self {
         Self {
-            node_type: NodeType::Block,
-            target: Some(target),
+            info: BlockInfo {
+                id: None,
+                reftext: None,
+                location: None,
+            },
             title: None,
-            location: None,
+            target: Some(target),
         }
     }
 }
