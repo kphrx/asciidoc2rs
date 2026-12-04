@@ -1809,6 +1809,7 @@ impl ParentParser {
                         **parser = Default::default();
                         Ok(ParentLineKind::Nest)
                     }
+                    ListLineKind::Skip => Ok(ParentLineKind::Skip),
                     ListLineKind::Marker(_, _) => Ok(ParentLineKind::Nest),
                     ListLineKind::Delimiter(delimiter) => Ok(ParentLineKind::Delimiter(delimiter)),
                     k => todo!(
@@ -2042,6 +2043,77 @@ impl ListParser {
                     );
                     Ok(ListLineKind::OffsetCalloutMarker(offset, principal))
                 }
+                LineKind::Unknown if empty_count == 0 => {
+                    Ok(ListLineKind::Principal(line.to_string()))
+                }
+                k => Ok(ListLineKind::End(k)),
+            },
+            Self::Line => match LineKind::parse(line) {
+                // TODO: Separating Lists, Compound List Items and list continuation
+                LineKind::Empty => Ok(ListLineKind::Skip),
+                LineKind::InterruptingLine => Ok(ListLineKind::InterruptingEnd(empty_count - 1)),
+                LineKind::CommentMarker => todo!(
+                    "separating lists: require surrounded by empty lines. currently not keep state"
+                ),
+                LineKind::UnorderedListMarker { marker, principal } => {
+                    *self = Self::Child(
+                        Default::default(),
+                        ListVariant::Unordered,
+                        Vec::with_capacity(0),
+                        marker.clone(),
+                        principal.clone(),
+                        Vec::with_capacity(0),
+                    );
+                    Ok(ListLineKind::Marker(marker, principal))
+                }
+                LineKind::OrderedListMarker { marker, principal } => {
+                    *self = Self::Child(
+                        Default::default(),
+                        ListVariant::Ordered,
+                        Vec::with_capacity(0),
+                        marker.clone(),
+                        principal.clone(),
+                        Vec::with_capacity(0),
+                    );
+                    Ok(ListLineKind::Marker(marker, principal))
+                }
+                LineKind::OffsetOrderedListMarker { offset, principal } => {
+                    *self = Self::Child(
+                        Default::default(),
+                        ListVariant::Ordered,
+                        Vec::with_capacity(0),
+                        format!("{}.", offset),
+                        principal.clone(),
+                        Vec::with_capacity(0),
+                    );
+                    Ok(ListLineKind::OffsetOrderedMarker(offset, principal))
+                }
+                LineKind::CalloutListMarker { principal } => {
+                    let marker = "<.>".to_string();
+                    *self = Self::Child(
+                        Default::default(),
+                        ListVariant::Callout,
+                        Vec::with_capacity(0),
+                        marker.clone(),
+                        principal.clone(),
+                        Vec::with_capacity(0),
+                    );
+                    Ok(ListLineKind::Marker(marker, principal))
+                }
+                LineKind::OffsetCalloutListMarker { offset, principal } => {
+                    *self = Self::Child(
+                        Default::default(),
+                        ListVariant::Callout,
+                        Vec::with_capacity(0),
+                        format!("<{}>", offset),
+                        principal.clone(),
+                        Vec::with_capacity(0),
+                    );
+                    Ok(ListLineKind::OffsetCalloutMarker(offset, principal))
+                }
+                k => Ok(ListLineKind::End(k)),
+            },
+            Self::ListContinuation => match LineKind::parse(line) {
                 LineKind::ExampleDelimiter(delimiter) => {
                     *self = Self::Delimited(
                         Default::default(),
@@ -2102,20 +2174,6 @@ impl ListParser {
                     );
                     Ok(ListLineKind::Delimiter(delimiter))
                 }
-                LineKind::Unknown if empty_count == 0 => {
-                    Ok(ListLineKind::Principal(line.to_string()))
-                }
-                k => todo!("parse_line: ListParser::{:?}: LineKind::{:?}", self, k),
-            },
-            Self::Line => match LineKind::parse(line) {
-                // TODO: Separating Lists, Compound List Items and list continuation
-                LineKind::InterruptingLine => Ok(ListLineKind::End(empty_count - 1)),
-                LineKind::CommentMarker => todo!(
-                    "separating lists: require surrounded by empty lines. currently not keep state"
-                ),
-                k => todo!("parse_line: ListParser::{:?}: LineKind::{:?}", self, k),
-            },
-            Self::ListContinuation => match LineKind::parse(line) {
                 LineKind::Unknown => {
                     *self = Self::ContinuedParagraph(format!("+\n{}", line));
                     Ok(ListLineKind::Skip)
@@ -2127,11 +2185,11 @@ impl ListParser {
                     paragraph.push_str(line);
                     Ok(ListLineKind::Skip)
                 }
-                k => todo!("parse_line: ListParser::{:?}: LineKind::{:?}", self, k),
+                k => Ok(ListLineKind::End(k)),
             },
             Self::Child(parser, variant, items, marker, principal, blocks) => {
                 match parser.parse_line(line, empty_count)? {
-                    ListLineKind::End(count) => {
+                    ListLineKind::InterruptingEnd(count) => {
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
                             principal,
@@ -2215,6 +2273,28 @@ impl ListParser {
                         *self = Self::Line;
                         Ok(ListLineKind::Nest)
                     }
+                    ListLineKind::Skip => Ok(ListLineKind::Skip),
+                    ListLineKind::End(line_kind) => {
+                        items.push(ListItem::new_with_blocks(
+                            marker.to_string(),
+                            principal,
+                            Some(blocks.to_vec()),
+                        ));
+                        let list = variant.to_list(marker.to_string(), items.to_vec())?;
+                        *self = Self::Line;
+                        Ok(ListLineKind::EndWithNesting(list, line_kind))
+                    }
+                    ListLineKind::EndWithNesting(child, line_kind) => {
+                        blocks.push(child);
+                        items.push(ListItem::new_with_blocks(
+                            marker.to_string(),
+                            principal,
+                            Some(blocks.to_vec()),
+                        ));
+                        let list = variant.to_list(marker.to_string(), items.to_vec())?;
+                        *self = Self::Line;
+                        Ok(ListLineKind::EndWithNesting(list, line_kind))
+                    }
                     k => todo!("parse_line: ListParser::{:?}: ListLineKind::{:?}", self, k),
                 }
             }
@@ -2260,7 +2340,7 @@ impl ListParser {
 #[derive(Debug)]
 pub(crate) enum ListLineKind {
     Skip,
-    End(usize),
+    InterruptingEnd(usize),
     ContinuationEnd(usize, Block),
     Principal(String),
     Marker(String, String),
@@ -2269,6 +2349,8 @@ pub(crate) enum ListLineKind {
     Delimiter(String),
     Nest,
     NestedEnd(Block),
+    End(LineKind),
+    EndWithNesting(Block, LineKind),
 }
 
 #[derive(Debug, Default)]
@@ -2300,6 +2382,39 @@ impl DlistParser {
                 LineKind::InterruptingLine => {
                     *self = Self::ListContinuation;
                     Ok(DlistLineKind::Nest)
+                }
+                LineKind::DescriptionListMarker {
+                    marker,
+                    term,
+                    principal,
+                } => {
+                    *self = Self::Child(
+                        Default::default(),
+                        Vec::with_capacity(0),
+                        marker.clone(),
+                        vec![term.clone()],
+                        principal.clone(),
+                        Vec::with_capacity(0),
+                    );
+                    Ok(DlistLineKind::Marker(marker, term, principal))
+                }
+                LineKind::Unknown if empty_count == 0 => {
+                    Ok(DlistLineKind::Principal(line.to_string()))
+                }
+                k => todo!("parse_line: DlistParser::{:?}: LineKind::{:?}", self, k),
+            },
+            Self::Line => match LineKind::parse(line) {
+                // TODO: Separating Lists, Compound List Items and list continuation
+                LineKind::InterruptingLine => Ok(DlistLineKind::End(empty_count - 1)),
+                LineKind::CommentMarker => todo!(
+                    "separating lists: require surrounded by empty lines. currently not keep state"
+                ),
+                k => todo!("parse_line: DlistParser::{:?}: LineKind::{:?}", self, k),
+            },
+            Self::ListContinuation => match LineKind::parse(line) {
+                LineKind::Unknown => {
+                    *self = Self::ContinuedParagraph(format!("+\n{}", line));
+                    Ok(DlistLineKind::Skip)
                 }
                 LineKind::ExampleDelimiter(delimiter) => {
                     *self = Self::Delimited(
@@ -2360,39 +2475,6 @@ impl DlistParser {
                         Vec::with_capacity(0),
                     );
                     Ok(DlistLineKind::Delimiter(delimiter))
-                }
-                LineKind::DescriptionListMarker {
-                    marker,
-                    term,
-                    principal,
-                } => {
-                    *self = Self::Child(
-                        Default::default(),
-                        Vec::with_capacity(0),
-                        marker.clone(),
-                        vec![term.clone()],
-                        principal.clone(),
-                        Vec::with_capacity(0),
-                    );
-                    Ok(DlistLineKind::Marker(marker, term, principal))
-                }
-                LineKind::Unknown if empty_count == 0 => {
-                    Ok(DlistLineKind::Principal(line.to_string()))
-                }
-                k => todo!("parse_line: DlistParser::{:?}: LineKind::{:?}", self, k),
-            },
-            Self::Line => match LineKind::parse(line) {
-                // TODO: Separating Lists, Compound List Items and list continuation
-                LineKind::InterruptingLine => Ok(DlistLineKind::End(empty_count - 1)),
-                LineKind::CommentMarker => todo!(
-                    "separating lists: require surrounded by empty lines. currently not keep state"
-                ),
-                k => todo!("parse_line: DlistParser::{:?}: LineKind::{:?}", self, k),
-            },
-            Self::ListContinuation => match LineKind::parse(line) {
-                LineKind::Unknown => {
-                    *self = Self::ContinuedParagraph(format!("+\n{}", line));
-                    Ok(DlistLineKind::Skip)
                 }
                 k => todo!("parse_line: DlistParser::{:?}: LineKind::{:?}", self, k),
             },
@@ -2470,6 +2552,8 @@ impl DlistParser {
                         *self = Self::Line;
                         Ok(DlistLineKind::Nest)
                     }
+                    DlistLineKind::Skip => Ok(DlistLineKind::Skip),
+                    DlistLineKind::Delimiter(d) => Ok(DlistLineKind::Delimiter(d)),
                     k => todo!(
                         "parse_line: DlistParser::{:?}: DlistLineKind::{:?}",
                         self,
