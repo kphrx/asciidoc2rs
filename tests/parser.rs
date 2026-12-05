@@ -1,5 +1,6 @@
 use asciidoc2rs::asg::block::{
-    Author, Block, Dlist, DlistItem, Document, LeafBlock, LeafBody, List, ListBody, ListItem, NonSectionBlockBody, SectionOrBlock, TitleAndAuthors,
+    Author, Block, Dlist, DlistItem, Document, LeafBlock, LeafBody, List, ListBody, ListItem,
+    NonSectionBlockBody, SectionOrBlock, TitleAndAuthors,
 };
 use asciidoc2rs::asg::{Inline, InlineLiteral, Inlines, LiteralValue};
 use asciidoc2rs::{Doctype, Parser};
@@ -413,7 +414,10 @@ fn description_list() {
 
 #[test]
 fn list_continuation_attach_paragraph() {
-    let document = parse("* The header in AsciiDoc must start with a document title.\n+\nThe header is optional.").unwrap();
+    let document = parse(
+        "* The header in AsciiDoc must start with a document title.\n+\nThe header is optional.",
+    )
+    .unwrap();
 
     let Some(SectionOrBlock::Block(b)) = document.blocks.0.first() else {
         panic!("cannot call");
@@ -422,7 +426,8 @@ fn list_continuation_attach_paragraph() {
         ref marker,
         ref items,
         ..
-    })) = **b else {
+    })) = **b
+    else {
         panic!("cannot call");
     };
 
@@ -453,7 +458,10 @@ fn list_continuation_attach_paragraph() {
 
 #[test]
 fn list_continuation_attach_paragraph_to_parent() {
-    let document = parse("* parent list item\n** child list item\n\n+\nparagraph attached to parent list item").unwrap();
+    let document = parse(
+        "* parent list item\n** child list item\n\n+\nparagraph attached to parent list item",
+    )
+    .unwrap();
 
     let Some(SectionOrBlock::Block(b)) = document.blocks.0.first() else {
         panic!("cannot call");
@@ -462,7 +470,8 @@ fn list_continuation_attach_paragraph_to_parent() {
         ref marker,
         ref items,
         ..
-    })) = **b else {
+    })) = **b
+    else {
         panic!("cannot call");
     };
 
