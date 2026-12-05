@@ -1,9 +1,9 @@
 use asciidoc2rs::asg::block::{
     Author, Block, Dlist, DlistItem, Document, LeafBlock, LeafBody, List, ListBody, ListItem,
-    NonSectionBlockBody, SectionOrBlock, TitleAndAuthors,
+    NonSectionBlockBody, ParentBlock, ParentBody, SectionOrBlock, TitleAndAuthors,
 };
 use asciidoc2rs::asg::{Inline, InlineLiteral, Inlines, LiteralValue};
-use asciidoc2rs::{Doctype, Parser};
+use asciidoc2rs::Parser;
 use std::assert_matches;
 use std::collections::HashMap;
 
@@ -500,14 +500,80 @@ fn list_continuation_attach_paragraph_to_parent() {
                         Some(ListItem { principal: Inlines(cp), .. })
                             if matches!(
                                 cp.as_slice(),
-                                [Inline::Literal(InlineLiteral::Text(LiteralValue { value: v, .. }))]
-                                    if v == "child list item"
+                                [Inline::Literal(InlineLiteral::Text(LiteralValue { value, .. }))]
+                                    if value == "child list item"
                             )
                     )
                     && matches!(
                         i.as_slice(),
-                        [Inline::Literal(InlineLiteral::Text(LiteralValue { value: v, .. }))]
-                            if v == "paragraph attached to parent list item"
+                        [Inline::Literal(InlineLiteral::Text(LiteralValue { value, .. }))]
+                            if value == "paragraph attached to parent list item"
+                    )
+            )
+    );
+}
+
+#[test]
+fn list_end_delimiter() {
+    let document = parse("* parent list item\n** child list item\n\n====\nThe book hit the floor with a *thud*.\n\nHe could hear doves *cooing* in the pine trees`' branches.\n====",).unwrap();
+
+    let blocks = &mut document.blocks.0.into_iter();
+    assert_eq!(2, blocks.len());
+
+    let Some(SectionOrBlock::Block(first_block)) = blocks.next() else {
+        panic!("cannot call");
+    };
+    assert_matches!(
+        *first_block,
+        Block::List(List::Unordered(ListBody { marker, items, .. }))
+            if marker == "*" && items.len() == 1
+            && matches!(
+                items.clone().into_iter().next(),
+                Some(ListItem { principal: Inlines(inlines), blocks: Some(NonSectionBlockBody(list_blocks)), .. })
+                    if matches!(
+                        inlines.as_slice(),
+                        [Inline::Literal(InlineLiteral::Text(LiteralValue { value, .. }))]
+                            if value == "parent list item"
+                            && matches!(
+                                list_blocks.as_slice(),
+                                [Block::List(List::Unordered(ListBody { marker: cm, items: ci, .. }))]
+                                    if cm == "**" && ci.len() == 1
+                                    && matches!(
+                                        ci.clone().into_iter().next(),
+                                        Some(ListItem { principal: Inlines(cp),  .. })
+                                            if matches!(
+                                                cp.as_slice(),
+                                                [Inline::Literal(InlineLiteral::Text(LiteralValue { value: cv, .. }))]
+                                                    if cv == "child list item"
+                                            )
+                                    )
+                            )
+                    )
+            )
+    );
+
+    let Some(SectionOrBlock::Block(second_block)) = blocks.next() else {
+        panic!("cannot call");
+    };
+    assert_matches!(
+        *second_block,
+        Block::Parent(ParentBlock::Example(ParentBody { delimiter, blocks: NonSectionBlockBody(example_blocks), .. }))
+            if delimiter == "===="
+            && matches!(
+                example_blocks.as_slice(),
+                [
+                    Block::Leaf(LeafBlock::Paragraph(LeafBody { inlines: Inlines(first_paragraph), .. })),
+                    Block::Leaf(LeafBlock::Paragraph(LeafBody { inlines: Inlines(second_paragraph), .. }))
+                ]
+                    if matches!(
+                        first_paragraph.as_slice(),
+                        [Inline::Literal(InlineLiteral::Text(LiteralValue { value, .. }))]
+                            if value == "The book hit the floor with a *thud*."
+                    )
+                    && matches!(
+                        second_paragraph.as_slice(),
+                        [Inline::Literal(InlineLiteral::Text(LiteralValue { value, .. }))]
+                            if value == "He could hear doves *cooing* in the pine trees`' branches."
                     )
             )
     );

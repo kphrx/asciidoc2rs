@@ -90,8 +90,8 @@ pub struct ParentBody {
     #[serde(flatten)]
     info: BlockInfo,
     title: Option<Inlines>,
-    delimiter: String,
-    blocks: NonSectionBlockBody,
+    pub delimiter: String,
+    pub blocks: NonSectionBlockBody,
 }
 impl ParentBody {
     fn new(delimiter: String, blocks: NonSectionBlockBody) -> Self {

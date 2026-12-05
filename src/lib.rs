@@ -465,6 +465,11 @@ pub struct Parser<'input> {
     state: State,
 }
 
+enum LineResult {
+    Ok,
+    Reprocess,
+}
+
 impl<'input> Parser<'input> {
     pub fn new(text: &'input str) -> Self {
         Self {
@@ -488,7 +493,12 @@ impl<'input> Parser<'input> {
     pub fn parse_to_asg(mut self) -> Result<Document, String> {
         let mut empty_count = 0usize;
         for (index, line) in self.text.lines().enumerate() {
-            self.push_line(line, index + 1, empty_count)?;
+            while let result = self.push_line(line, index + 1, empty_count)? {
+                match result {
+                    LineResult::Reprocess => continue,
+                    LineResult::Ok => break,
+                }
+            }
             if line.is_empty() {
                 empty_count += 1;
             } else if empty_count != 0 {
@@ -500,14 +510,19 @@ impl<'input> Parser<'input> {
         Ok(doc)
     }
 
-    fn push_line(&mut self, line: &str, _num: usize, empty_count: usize) -> Result<(), String> {
+    fn push_line(
+        &mut self,
+        line: &str,
+        _num: usize,
+        empty_count: usize,
+    ) -> Result<LineResult, String> {
         match self.state {
             State::Start => {
                 if line.is_empty() || (line.starts_with("//") && !line.starts_with("///")) {
-                    Ok(())
+                    Ok(LineResult::Ok)
                 } else {
                     self.state = State::Header(Default::default(), Default::default());
-                    self.push_line(line, _num, empty_count)
+                    Ok(LineResult::Reprocess)
                 }
             }
             State::Header(ref mut parser, ref mut header) => match parser.parse_line(line)? {
@@ -519,11 +534,11 @@ impl<'input> Parser<'input> {
                             .and_then(|t| t.title)
                             .is_none()
                     {
-                        Err("require document title for doctype-manpage".into())
+                        Err("require document title for doctype-manpage".to_string())
                     } else {
                         let doc = Document::new_with_header(header.as_deref().cloned());
                         self.state = State::Body(Default::default(), Box::new(doc));
-                        self.push_line(line, _num, empty_count)
+                        Ok(LineResult::Reprocess)
                     }
                 }
                 HeaderLineKind::End => {
@@ -534,11 +549,11 @@ impl<'input> Parser<'input> {
                             .and_then(|t| t.title)
                             .is_none()
                     {
-                        Err("require document title for doctype-manpage".into())
+                        Err("require document title for doctype-manpage".to_string())
                     } else {
                         let doc = Document::new_with_header(header.as_deref().cloned());
                         self.state = State::Body(Default::default(), Box::new(doc));
-                        Ok(())
+                        Ok(LineResult::Ok)
                     }
                 }
                 HeaderLineKind::Title(title) => {
@@ -550,7 +565,7 @@ impl<'input> Parser<'input> {
                         if matches!(self.doctype, Doctype::Book) {
                             let doc = Document::new_with_header(header.as_deref().cloned());
                             self.state = State::Body(Default::default(), Box::new(doc));
-                            self.push_line(line, _num, empty_count)
+                            Ok(LineResult::Reprocess)
                         } else {
                             Err("level 0 sections can only be used when doctype is book"
                                 .to_string())
@@ -562,13 +577,13 @@ impl<'input> Parser<'input> {
                     {
                         if let Some(taa) = title_and_authors {
                             taa.title = Some(Inlines::new_with_text(&title));
-                            Ok(())
+                            Ok(LineResult::Ok)
                         } else {
                             *title_and_authors = Some(TitleAndAuthors {
                                 title: Some(Inlines::new_with_text(&title)),
                                 ..Default::default()
                             });
-                            Ok(())
+                            Ok(LineResult::Ok)
                         }
                     } else {
                         *header = Some(Box::new(DocumentHeader {
@@ -578,7 +593,7 @@ impl<'input> Parser<'input> {
                             }),
                             ..Default::default()
                         }));
-                        Ok(())
+                        Ok(LineResult::Ok)
                     }
                 }
                 HeaderLineKind::Authors(authors) => {
@@ -596,7 +611,7 @@ impl<'input> Parser<'input> {
                     }) = header.as_deref_mut()
                     {
                         title_and_authors.authors = Some(a);
-                        Ok(())
+                        Ok(LineResult::Ok)
                     } else {
                         panic!("cannot call")
                     }
@@ -617,7 +632,7 @@ impl<'input> Parser<'input> {
                     } else {
                         panic!("cannot call")
                     }
-                    Ok(())
+                    Ok(LineResult::Ok)
                 }
                 HeaderLineKind::Attribute(name, value) => {
                     if let Some(DocumentHeader {
@@ -634,7 +649,7 @@ impl<'input> Parser<'input> {
                             ..Default::default()
                         }));
                     }
-                    Ok(())
+                    Ok(LineResult::Ok)
                 }
                 HeaderLineKind::UnsetAttribute(name) => {
                     /*
@@ -658,7 +673,7 @@ impl<'input> Parser<'input> {
                             ..Default::default()
                         }));
                     }
-                    Ok(())
+                    Ok(LineResult::Ok)
                 }
                 HeaderLineKind::ClearAttribute(name) => {
                     if let Some(DocumentHeader {
@@ -670,9 +685,9 @@ impl<'input> Parser<'input> {
                     } else {
                         *header = Some(Default::default());
                     }
-                    Ok(())
+                    Ok(LineResult::Ok)
                 }
-                HeaderLineKind::Wrap | HeaderLineKind::Comment => Ok(()),
+                HeaderLineKind::Wrap | HeaderLineKind::Comment => Ok(LineResult::Ok),
             },
             State::Body(ref mut parser, ref mut doc) => {
                 match parser.parse_line(line, 0, empty_count)? {
@@ -685,7 +700,7 @@ impl<'input> Parser<'input> {
                                     title,
                                     Vec::with_capacity(0),
                                 );
-                                Ok(())
+                                Ok(LineResult::Ok)
                             }
                             _ => Err("level 0 sections can only be used when doctype is book"
                                 .to_string()),
@@ -702,7 +717,7 @@ impl<'input> Parser<'input> {
                                     title,
                                     Vec::with_capacity(0),
                                 );
-                                Ok(())
+                                Ok(LineResult::Ok)
                             }
                             _ => Err("level 0 sections can only be used when doctype is book"
                                 .to_string()),
@@ -716,14 +731,19 @@ impl<'input> Parser<'input> {
                             title,
                             Vec::with_capacity(0),
                         );
-                        Ok(())
+                        Ok(LineResult::Ok)
                     }
                     SectionLineKind::NestedEnd(block) => {
                         doc.blocks.0.push(block);
-                        Ok(())
+                        Ok(LineResult::Ok)
                     }
+                    SectionLineKind::EndWithNesting(block, _) => {
+                        doc.blocks.0.push(block);
+                        Ok(LineResult::Reprocess)
+                    }
+                    SectionLineKind::Reprocess => Ok(LineResult::Ok),
                     SectionLineKind::Skip | SectionLineKind::Comment | SectionLineKind::Nest => {
-                        Ok(())
+                        Ok(LineResult::Ok)
                     }
                 }
             }
