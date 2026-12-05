@@ -925,6 +925,33 @@ impl SectionParser {
                     }
                     ListLineKind::Marker(_, _) | ListLineKind::Nest => Ok(SectionLineKind::Nest),
                     ListLineKind::Skip => Ok(SectionLineKind::Skip),
+                    ListLineKind::End(l) => {
+                        items.push(ListItem::new_with_blocks(
+                            marker.to_string(),
+                            principal,
+                            Some(blocks.to_vec()),
+                        ));
+                        let list = variant.to_list(marker.to_string(), items.to_vec())?;
+                        *self = Self::Line;
+                        Ok(SectionLineKind::EndWithNesting(
+                            SectionOrBlock::Block(Box::new(list)),
+                            l,
+                        ))
+                    }
+                    ListLineKind::EndWithNesting(b, l) => {
+                        blocks.push(b);
+                        items.push(ListItem::new_with_blocks(
+                            marker.to_string(),
+                            principal,
+                            Some(blocks.to_vec()),
+                        ));
+                        let list = variant.to_list(marker.to_string(), items.to_vec())?;
+                        *self = Self::Line;
+                        Ok(SectionLineKind::EndWithNesting(
+                            SectionOrBlock::Block(Box::new(list)),
+                            l,
+                        ))
+                    }
                     k => todo!(
                         "parse_line: SectionParser::{:?}: ListLineKind::{:?}",
                         self,
@@ -1005,6 +1032,11 @@ impl SectionParser {
                         blocks.push(body);
                         Ok(SectionLineKind::Nest)
                     }
+                    SectionLineKind::EndWithNesting(body, _) => {
+                        blocks.push(body);
+                        Ok(SectionLineKind::Reprocess)
+                    }
+                    SectionLineKind::Reprocess => Ok(SectionLineKind::Reprocess),
                     SectionLineKind::Skip | SectionLineKind::Nest | SectionLineKind::Comment => {
                         Ok(SectionLineKind::Nest)
                     }
@@ -1035,8 +1067,9 @@ impl SectionParser {
                     }
                     ParentLineKind::EndWithNesting(block, _) => {
                         blocks.push(*block);
-                        self.parse_line(line, level, empty_count)
+                        Ok(SectionLineKind::Reprocess)
                     }
+                    ParentLineKind::Reprocess => Ok(SectionLineKind::Reprocess),
                     ParentLineKind::Comment
                     | ParentLineKind::Skip
                     | ParentLineKind::Delimiter(_)
@@ -1072,7 +1105,7 @@ impl SectionParser {
                 }
                 _ => {
                     *self = Self::Paragraph("<<<".to_string());
-                    self.parse_line(line, level, empty_count)
+                    Ok(SectionLineKind::Reprocess)
                 }
             },
             Self::Break(BreakVariant::Thematic) => match LineKind::parse(line) {
@@ -1084,7 +1117,7 @@ impl SectionParser {
                 }
                 _ => {
                     *self = Self::Paragraph("'''".to_string());
-                    self.parse_line(line, level, empty_count)
+                    Ok(SectionLineKind::Reprocess)
                 }
             },
         }
@@ -1168,6 +1201,8 @@ pub(crate) enum SectionLineKind {
     SectionEnd(Box<Section>, usize, String),
     Nest,
     NestedEnd(SectionOrBlock),
+    EndWithNesting(SectionOrBlock, LineKind),
+    Reprocess,
 }
 
 #[derive(Debug, Default)]
@@ -1748,6 +1783,17 @@ impl ParentParser {
                     *self = Self::DelimitedComment(delimiter);
                     Ok(ParentLineKind::NestedEnd(Box::new(p)))
                 }
+                line_kind @ (LineKind::ExampleDelimiter(_)
+                | LineKind::SidebarDelimiter(_)
+                | LineKind::QuoteDelimiter(_)
+                | LineKind::OpenDelimiter(_)
+                | LineKind::ListingDelimiter(_)
+                | LineKind::LiteralDelimiter(_)
+                | LineKind::PassthroughDelimiter(_)) => {
+                    let p = Block::new_paragraph(l);
+                    *self = Self::Line;
+                    Ok(ParentLineKind::EndWithNesting(Box::new(p), line_kind))
+                }
                 _ => {
                     l.push('\n');
                     l.push_str(line);
@@ -1861,8 +1907,9 @@ impl ParentParser {
                     }
                     ParentLineKind::EndWithNesting(block, _) => {
                         blocks.push(*block);
-                        self.parse_line(line, empty_count)
+                        Ok(ParentLineKind::Reprocess)
                     }
+                    ParentLineKind::Reprocess => Ok(ParentLineKind::Reprocess),
                     ParentLineKind::Comment
                     | ParentLineKind::Skip
                     | ParentLineKind::Delimiter(_)
@@ -1894,7 +1941,7 @@ impl ParentParser {
                 }
                 _ => {
                     *self = Self::Paragraph("<<<".to_string());
-                    self.parse_line(line, empty_count)
+                    Ok(ParentLineKind::Reprocess)
                 }
             },
             Self::Break(BreakVariant::Thematic) => match LineKind::parse(line) {
@@ -1906,7 +1953,7 @@ impl ParentParser {
                 }
                 _ => {
                     *self = Self::Paragraph("'''".to_string());
-                    self.parse_line(line, empty_count)
+                    Ok(ParentLineKind::Reprocess)
                 }
             },
             _ => todo!("parse_line: ParentParser::{:?}", self),
@@ -1979,6 +2026,7 @@ pub(crate) enum ParentLineKind {
     Nest,
     NestedEnd(Box<Block>),
     EndWithNesting(Box<Block>, LineKind),
+    Reprocess,
 }
 
 #[derive(Debug, Default)]
