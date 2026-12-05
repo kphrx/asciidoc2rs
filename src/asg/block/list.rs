@@ -79,7 +79,7 @@ pub struct ListItem {
     title: Option<Inlines>,
     marker: String,
     pub principal: Inlines,
-    blocks: Option<NonSectionBlockBody>,
+    pub blocks: Option<NonSectionBlockBody>,
 }
 impl ListItem {
     pub(crate) fn new_with_blocks(

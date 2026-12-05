@@ -893,7 +893,7 @@ impl SectionParser {
             }
             Self::List(parser, variant, items, marker, principal, blocks) => {
                 match parser.parse_line(line, empty_count)? {
-                    ListLineKind::End(_) => {
+                    ListLineKind::InterruptingEnd(_) => {
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
                             principal,
@@ -904,6 +904,10 @@ impl SectionParser {
                         Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(Box::new(
                             list,
                         ))))
+                    }
+                    ListLineKind::NestedEnd(b) => {
+                        blocks.push(b);
+                        Ok(SectionLineKind::Nest)
                     }
                     ListLineKind::Principal(p) => {
                         principal.push_str(&p);
@@ -919,7 +923,8 @@ impl SectionParser {
                         **parser = Default::default();
                         Ok(SectionLineKind::Nest)
                     }
-                    ListLineKind::Marker(_, _) => Ok(SectionLineKind::Nest),
+                    ListLineKind::Marker(_, _) | ListLineKind::Nest => Ok(SectionLineKind::Nest),
+                    ListLineKind::Skip => Ok(SectionLineKind::Skip),
                     k => todo!(
                         "parse_line: SectionParser::{:?}: ListLineKind::{:?}",
                         self,
@@ -1785,7 +1790,7 @@ impl ParentParser {
             }
             Self::List(parser, variant, items, marker, principal, blocks) => {
                 match parser.parse_line(line, empty_count)? {
-                    ListLineKind::End(_) => {
+                    ListLineKind::InterruptingEnd(_) => {
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
                             principal,
@@ -2175,7 +2180,7 @@ impl ListParser {
                     Ok(ListLineKind::Delimiter(delimiter))
                 }
                 LineKind::Unknown => {
-                    *self = Self::ContinuedParagraph(format!("+\n{}", line));
+                    *self = Self::ContinuedParagraph(line.to_string());
                     Ok(ListLineKind::Skip)
                 }
                 k => todo!("parse_line: ListParser::{:?}: LineKind::{:?}", self, k),
@@ -2413,8 +2418,8 @@ impl DlistParser {
             },
             Self::ListContinuation => match LineKind::parse(line) {
                 LineKind::Unknown => {
-                    *self = Self::ContinuedParagraph(format!("+\n{}", line));
-                    Ok(DlistLineKind::Skip)
+                    *self = Self::ContinuedParagraph(line.to_string());
+                    Ok(DlistLineKind::Nest)
                 }
                 LineKind::ExampleDelimiter(delimiter) => {
                     *self = Self::Delimited(
