@@ -493,12 +493,7 @@ impl<'input> Parser<'input> {
     pub fn parse_to_asg(mut self) -> Result<Document, String> {
         let mut empty_count = 0usize;
         for (index, line) in self.text.lines().enumerate() {
-            loop {
-                match self.push_line(line, index + 1, empty_count)? {
-                    LineResult::Reprocess => continue,
-                    LineResult::Ok => break,
-                }
-            }
+            while let LineResult::Reprocess = self.push_line(line, index + 1, empty_count)? {}
             if line.is_empty() {
                 empty_count += 1;
             } else if empty_count != 0 {
