@@ -1033,6 +1033,10 @@ impl SectionParser {
                         blocks.push(*block);
                         Ok(SectionLineKind::Nest)
                     }
+                    ParentLineKind::EndWithNesting(block, _) => {
+                        blocks.push(*block);
+                        self.parse_line(line, level, empty_count)
+                    }
                     ParentLineKind::Comment
                     | ParentLineKind::Skip
                     | ParentLineKind::Delimiter(_)
@@ -1817,6 +1821,16 @@ impl ParentParser {
                     ListLineKind::Skip => Ok(ParentLineKind::Skip),
                     ListLineKind::Marker(_, _) => Ok(ParentLineKind::Nest),
                     ListLineKind::Delimiter(delimiter) => Ok(ParentLineKind::Delimiter(delimiter)),
+                    ListLineKind::End(l) => {
+                        items.push(ListItem::new_with_blocks(
+                            marker.to_string(),
+                            principal,
+                            Some(blocks.to_vec()),
+                        ));
+                        let list = variant.to_list(marker.to_string(), items.to_vec())?;
+                        *self = Self::Line;
+                        Ok(ParentLineKind::EndWithNesting(Box::new(list), l))
+                    }
                     k => todo!(
                         "parse_line: ParentParser::{:?}: ListLineKind::{:?}",
                         self,
@@ -1844,6 +1858,10 @@ impl ParentParser {
                     ParentLineKind::NestedEnd(block) => {
                         blocks.push(*block);
                         Ok(ParentLineKind::Nest)
+                    }
+                    ParentLineKind::EndWithNesting(block, _) => {
+                        blocks.push(*block);
+                        self.parse_line(line, empty_count)
                     }
                     ParentLineKind::Comment
                     | ParentLineKind::Skip
@@ -1960,6 +1978,7 @@ pub(crate) enum ParentLineKind {
     Delimiter(String),
     Nest,
     NestedEnd(Box<Block>),
+    EndWithNesting(Box<Block>, LineKind),
 }
 
 #[derive(Debug, Default)]
