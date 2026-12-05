@@ -1,6 +1,6 @@
 use asciidoc2rs::asg::block::{
-    Author, Block, Dlist, DlistItem, Document, LeafBlock, List, ListBody, ListItem, SectionOrBlock,
-    TitleAndAuthors,
+    Author, Block, Dlist, DlistItem, Document, LeafBlock, LeafBody, List, ListBody, ListItem,
+    NonSectionBlockBody, SectionOrBlock, TitleAndAuthors,
 };
 use asciidoc2rs::asg::{Inline, InlineLiteral, Inlines, LiteralValue};
 use asciidoc2rs::{Doctype, Parser};
@@ -409,5 +409,106 @@ fn description_list() {
                 inlines.as_slice(),
                 [Inline::Literal(InlineLiteral::Text(LiteralValue { value, .. }))]
                     if value == "    description 3-4")
+    );
+}
+
+#[test]
+fn list_continuation_attach_paragraph() {
+    let document = parse(
+        "* The header in AsciiDoc must start with a document title.\n+\nThe header is optional.",
+    )
+    .unwrap();
+
+    let Some(SectionOrBlock::Block(b)) = document.blocks.0.first() else {
+        panic!("cannot call");
+    };
+    let Block::List(List::Unordered(ListBody {
+        ref marker,
+        ref items,
+        ..
+    })) = **b
+    else {
+        panic!("cannot call");
+    };
+
+    assert_eq!("*", marker);
+
+    assert_eq!(1, items.len());
+    let items = &mut items.clone().into_iter();
+
+    assert_matches!(
+        items.next(),
+        Some(ListItem { principal: Inlines(inlines), blocks: Some(NonSectionBlockBody(blocks)), .. })
+            if matches!(
+                inlines.as_slice(),
+                [Inline::Literal(InlineLiteral::Text(LiteralValue { value, .. }))]
+                    if value == "The header in AsciiDoc must start with a document title."
+            )
+            && matches!(
+                blocks.as_slice(),
+                [Block::Leaf(LeafBlock::Paragraph(LeafBody { inlines: Inlines(i), .. }))]
+                    if matches!(
+                        i.as_slice(),
+                        [Inline::Literal(InlineLiteral::Text(LiteralValue { value, .. }))]
+                            if value == "The header is optional."
+                    )
+            )
+    );
+}
+
+#[test]
+fn list_continuation_attach_paragraph_to_parent() {
+    let document = parse(
+        "* parent list item\n** child list item\n\n+\nparagraph attached to parent list item",
+    )
+    .unwrap();
+
+    let Some(SectionOrBlock::Block(b)) = document.blocks.0.first() else {
+        panic!("cannot call");
+    };
+    let Block::List(List::Unordered(ListBody {
+        ref marker,
+        ref items,
+        ..
+    })) = **b
+    else {
+        panic!("cannot call");
+    };
+
+    assert_eq!("*", marker);
+
+    assert_eq!(1, items.len());
+    let items = &mut items.clone().into_iter();
+
+    assert_matches!(
+        items.next(),
+        Some(ListItem { principal: Inlines(inlines), blocks: Some(NonSectionBlockBody(blocks)), .. })
+            if matches!(
+                inlines.as_slice(),
+                [Inline::Literal(InlineLiteral::Text(LiteralValue { value, .. }))]
+                    if value == "parent list item"
+            )
+            && matches!(
+                blocks.as_slice(),
+                [
+                    Block::List(List::Unordered(ListBody { marker: cm, items: ci, .. })),
+                    Block::Leaf(LeafBlock::Paragraph(LeafBody { inlines: Inlines(i), .. })),
+                ]
+                    if cm == "**" && ci.len() == 1
+                    && matches!(
+                        ci.clone().into_iter().next(),
+                        Some(ListItem { principal: Inlines(cp), .. })
+                            if matches!(
+                                cp.as_slice(),
+                                [Inline::Literal(InlineLiteral::Text(LiteralValue { value: v, .. }))]
+                                    if v == "child list item"
+                            )
+                    )
+                    && matches!(
+                        i.as_slice(),
+                        [Inline::Literal(InlineLiteral::Text(LiteralValue { value: v, .. }))]
+                            if v == "paragraph attached to parent list item"
+                    )
+            )
     );
 }
