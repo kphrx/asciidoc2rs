@@ -925,7 +925,7 @@ impl SectionParser {
                     }
                     ListLineKind::Marker(_, _) | ListLineKind::Nest => Ok(SectionLineKind::Nest),
                     ListLineKind::Skip => Ok(SectionLineKind::Skip),
-                    ListLineKind::End(l) => {
+                    ListLineKind::End => {
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
                             principal,
@@ -933,12 +933,11 @@ impl SectionParser {
                         ));
                         let list = variant.to_list(marker.to_string(), items.to_vec())?;
                         *self = Self::Line;
-                        Ok(SectionLineKind::EndWithNesting(
-                            SectionOrBlock::Block(Box::new(list)),
-                            l,
-                        ))
+                        Ok(SectionLineKind::EndWithNesting(SectionOrBlock::Block(
+                            Box::new(list),
+                        )))
                     }
-                    ListLineKind::EndWithNesting(b, l) => {
+                    ListLineKind::EndWithNesting(b) => {
                         blocks.push(b);
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
@@ -947,10 +946,9 @@ impl SectionParser {
                         ));
                         let list = variant.to_list(marker.to_string(), items.to_vec())?;
                         *self = Self::Line;
-                        Ok(SectionLineKind::EndWithNesting(
-                            SectionOrBlock::Block(Box::new(list)),
-                            l,
-                        ))
+                        Ok(SectionLineKind::EndWithNesting(SectionOrBlock::Block(
+                            Box::new(list),
+                        )))
                     }
                     k => todo!(
                         "parse_line: SectionParser::{:?}: ListLineKind::{:?}",
@@ -961,7 +959,7 @@ impl SectionParser {
             }
             Self::Dlist(parser, items, marker, terms, principal, blocks) => {
                 match parser.parse_line(line, empty_count)? {
-                    DlistLineKind::End(_) => {
+                    DlistLineKind::InterruptingEnd(_) => {
                         items.push(DlistItem::new_with_blocks(
                             marker.to_string(),
                             mem::take(terms),
@@ -1032,7 +1030,7 @@ impl SectionParser {
                         blocks.push(body);
                         Ok(SectionLineKind::Nest)
                     }
-                    SectionLineKind::EndWithNesting(body, _) => {
+                    SectionLineKind::EndWithNesting(body) => {
                         blocks.push(body);
                         Ok(SectionLineKind::Reprocess)
                     }
@@ -1065,7 +1063,7 @@ impl SectionParser {
                         blocks.push(*block);
                         Ok(SectionLineKind::Nest)
                     }
-                    ParentLineKind::EndWithNesting(block, _) => {
+                    ParentLineKind::EndWithNesting(block) => {
                         blocks.push(*block);
                         Ok(SectionLineKind::Reprocess)
                     }
@@ -1201,7 +1199,7 @@ pub(crate) enum SectionLineKind {
     SectionEnd(Box<Section>, usize, String),
     Nest,
     NestedEnd(SectionOrBlock),
-    EndWithNesting(SectionOrBlock, LineKind),
+    EndWithNesting(SectionOrBlock),
     Reprocess,
 }
 
@@ -1783,16 +1781,16 @@ impl ParentParser {
                     *self = Self::DelimitedComment(delimiter);
                     Ok(ParentLineKind::NestedEnd(Box::new(p)))
                 }
-                line_kind @ (LineKind::ExampleDelimiter(_)
+                LineKind::ExampleDelimiter(_)
                 | LineKind::SidebarDelimiter(_)
                 | LineKind::QuoteDelimiter(_)
                 | LineKind::OpenDelimiter(_)
                 | LineKind::ListingDelimiter(_)
                 | LineKind::LiteralDelimiter(_)
-                | LineKind::PassthroughDelimiter(_)) => {
+                | LineKind::PassthroughDelimiter(_) => {
                     let p = Block::new_paragraph(l);
                     *self = Self::Line;
-                    Ok(ParentLineKind::EndWithNesting(Box::new(p), line_kind))
+                    Ok(ParentLineKind::EndWithNesting(Box::new(p)))
                 }
                 _ => {
                     l.push('\n');
@@ -1867,7 +1865,7 @@ impl ParentParser {
                     ListLineKind::Skip => Ok(ParentLineKind::Skip),
                     ListLineKind::Marker(_, _) => Ok(ParentLineKind::Nest),
                     ListLineKind::Delimiter(delimiter) => Ok(ParentLineKind::Delimiter(delimiter)),
-                    ListLineKind::End(l) => {
+                    ListLineKind::End => {
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
                             principal,
@@ -1875,7 +1873,18 @@ impl ParentParser {
                         ));
                         let list = variant.to_list(marker.to_string(), items.to_vec())?;
                         *self = Self::Line;
-                        Ok(ParentLineKind::EndWithNesting(Box::new(list), l))
+                        Ok(ParentLineKind::EndWithNesting(Box::new(list)))
+                    }
+                    ListLineKind::EndWithNesting(child) => {
+                        blocks.push(child);
+                        items.push(ListItem::new_with_blocks(
+                            marker.to_string(),
+                            principal,
+                            Some(blocks.to_vec()),
+                        ));
+                        let list = variant.to_list(marker.to_string(), items.to_vec())?;
+                        *self = Self::Line;
+                        Ok(ParentLineKind::EndWithNesting(Box::new(list)))
                     }
                     k => todo!(
                         "parse_line: ParentParser::{:?}: ListLineKind::{:?}",
@@ -1905,7 +1914,7 @@ impl ParentParser {
                         blocks.push(*block);
                         Ok(ParentLineKind::Nest)
                     }
-                    ParentLineKind::EndWithNesting(block, _) => {
+                    ParentLineKind::EndWithNesting(block) => {
                         blocks.push(*block);
                         Ok(ParentLineKind::Reprocess)
                     }
@@ -2025,7 +2034,7 @@ pub(crate) enum ParentLineKind {
     Delimiter(String),
     Nest,
     NestedEnd(Box<Block>),
-    EndWithNesting(Box<Block>, LineKind),
+    EndWithNesting(Box<Block>),
     Reprocess,
 }
 
@@ -2118,7 +2127,7 @@ impl ListParser {
                 LineKind::Unknown if empty_count == 0 => {
                     Ok(ListLineKind::Principal(line.to_string()))
                 }
-                k => Ok(ListLineKind::End(k)),
+                _ => Ok(ListLineKind::End),
             },
             Self::Line => match LineKind::parse(line) {
                 // TODO: Separating Lists, Compound List Items and list continuation
@@ -2183,7 +2192,7 @@ impl ListParser {
                     );
                     Ok(ListLineKind::OffsetCalloutMarker(offset, principal))
                 }
-                k => Ok(ListLineKind::End(k)),
+                _ => Ok(ListLineKind::End),
             },
             Self::ListContinuation => match LineKind::parse(line) {
                 LineKind::ExampleDelimiter(delimiter) => {
@@ -2257,7 +2266,7 @@ impl ListParser {
                     paragraph.push_str(line);
                     Ok(ListLineKind::Skip)
                 }
-                k => Ok(ListLineKind::End(k)),
+                _ => Ok(ListLineKind::End),
             },
             Self::Child(parser, variant, items, marker, principal, blocks) => {
                 match parser.parse_line(line, empty_count)? {
@@ -2346,7 +2355,7 @@ impl ListParser {
                         Ok(ListLineKind::Nest)
                     }
                     ListLineKind::Skip => Ok(ListLineKind::Skip),
-                    ListLineKind::End(line_kind) => {
+                    ListLineKind::End => {
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
                             principal,
@@ -2354,9 +2363,9 @@ impl ListParser {
                         ));
                         let list = variant.to_list(marker.to_string(), items.to_vec())?;
                         *self = Self::Line;
-                        Ok(ListLineKind::EndWithNesting(list, line_kind))
+                        Ok(ListLineKind::EndWithNesting(list))
                     }
-                    ListLineKind::EndWithNesting(child, line_kind) => {
+                    ListLineKind::EndWithNesting(child) => {
                         blocks.push(child);
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
@@ -2365,7 +2374,7 @@ impl ListParser {
                         ));
                         let list = variant.to_list(marker.to_string(), items.to_vec())?;
                         *self = Self::Line;
-                        Ok(ListLineKind::EndWithNesting(list, line_kind))
+                        Ok(ListLineKind::EndWithNesting(list))
                     }
                     k => todo!("parse_line: ListParser::{:?}: ListLineKind::{:?}", self, k),
                 }
@@ -2404,7 +2413,10 @@ impl ListParser {
                     Some(variant.to_block(delimiter.to_string(), blocks))
                 }
             }
-            _ => todo!("finish: ListParser::{:?}", self),
+            Self::DelimitedLeaf(variant, delimiter, lines) => {
+                eprintln!("WARN: unterminated: `{}`", delimiter);
+                Some(variant.to_leaf_with_delimiter(delimiter.to_string(), &lines.join("\n")))
+            }
         }
     }
 }
@@ -2421,8 +2433,8 @@ pub(crate) enum ListLineKind {
     Delimiter(String),
     Nest,
     NestedEnd(Block),
-    End(LineKind),
-    EndWithNesting(Block, LineKind),
+    End,
+    EndWithNesting(Block),
 }
 
 #[derive(Debug, Default)]
@@ -2477,7 +2489,7 @@ impl DlistParser {
             },
             Self::Line => match LineKind::parse(line) {
                 // TODO: Separating Lists, Compound List Items and list continuation
-                LineKind::InterruptingLine => Ok(DlistLineKind::End(empty_count - 1)),
+                LineKind::InterruptingLine => Ok(DlistLineKind::InterruptingEnd(empty_count - 1)),
                 LineKind::CommentMarker => todo!(
                     "separating lists: require surrounded by empty lines. currently not keep state"
                 ),
@@ -2559,7 +2571,7 @@ impl DlistParser {
             },
             Self::Child(parser, items, marker, terms, principal, blocks) => {
                 match parser.parse_line(line, empty_count)? {
-                    DlistLineKind::End(count) => {
+                    DlistLineKind::InterruptingEnd(count) => {
                         items.push(DlistItem::new_with_blocks(
                             marker.to_string(),
                             mem::take(terms),
@@ -2671,7 +2683,10 @@ impl DlistParser {
                     Some(variant.to_block(delimiter.to_string(), blocks))
                 }
             }
-            _ => todo!("finish: DlistParser::{:?}", self),
+            Self::DelimitedLeaf(variant, delimiter, lines) => {
+                eprintln!("WARN: unterminated: `{}`", delimiter);
+                Some(variant.to_leaf_with_delimiter(delimiter.to_string(), &lines.join("\n")))
+            }
         }
     }
 }
@@ -2679,7 +2694,7 @@ impl DlistParser {
 #[derive(Debug)]
 pub(crate) enum DlistLineKind {
     Skip,
-    End(usize),
+    InterruptingEnd(usize),
     ContinuationEnd(usize, Block),
     Principal(String),
     Marker(String, String, Option<String>),

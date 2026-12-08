@@ -732,7 +732,7 @@ impl<'input> Parser<'input> {
                         doc.blocks.0.push(block);
                         Ok(LineResult::Ok)
                     }
-                    SectionLineKind::EndWithNesting(block, _) => {
+                    SectionLineKind::EndWithNesting(block) => {
                         doc.blocks.0.push(block);
                         Ok(LineResult::Reprocess)
                     }
