@@ -8,20 +8,12 @@ impl<T> NonEmptyVec<T> {
         Self::try_from(value).ok()
     }
 
-    pub fn with_capacity(capacity: usize) -> Self {
-        Self(Vec::with_capacity(capacity))
-    }
-
     pub const fn len(&self) -> usize {
         self.0.len()
     }
 
     pub const fn is_empty(&self) -> bool {
         self.0.is_empty()
-    }
-
-    pub fn pop(&mut self) -> Option<T> {
-        self.0.pop()
     }
 
     pub fn push(&mut self, value: T) {
