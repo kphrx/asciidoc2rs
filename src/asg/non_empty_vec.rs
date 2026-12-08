@@ -15,14 +15,6 @@ impl<T> NonEmptyVec<T> {
     pub const fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
-
-    pub fn push(&mut self, value: T) {
-        self.0.push(value)
-    }
-
-    pub fn last_mut(&mut self) -> Option<&mut T> {
-        self.0.last_mut()
-    }
 }
 impl<T> TryFrom<Vec<T>> for NonEmptyVec<T> {
     type Error = String;
@@ -41,5 +33,25 @@ impl<T> IntoIterator for NonEmptyVec<T> {
 
     fn into_iter(self) -> Self::IntoIter {
         self.0.into_iter()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::assert_matches;
+
+    #[test]
+    fn non_empty_vec() {
+        let nev = NonEmptyVec::new(vec!["a"]);
+        assert_matches!(nev, Some(NonEmptyVec(ref v)) if matches!(v.as_slice(), ["a"]));
+        let unwrapped_nev = nev.unwrap();
+        assert_matches!(unwrapped_nev.len(), 1);
+        assert_matches!(unwrapped_nev.is_empty(), false);
+    }
+
+    #[test]
+    fn empty_vec() {
+        assert_matches!(NonEmptyVec::<()>::new(vec![]), None);
     }
 }
