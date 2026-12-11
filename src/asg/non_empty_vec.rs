@@ -13,7 +13,7 @@ impl<T> NonEmptyVec<T> {
     }
 
     pub const fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        false // self.0.is_empty()
     }
 }
 impl<T> TryFrom<Vec<T>> for NonEmptyVec<T> {
