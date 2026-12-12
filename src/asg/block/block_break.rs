@@ -1,51 +1,55 @@
+use super::{Block, BlockInfo};
+use crate::asg::Inlines;
 use serde::{Deserialize, Serialize};
 use serde_with_macros::skip_serializing_none;
 
-use super::Block;
-use crate::asg::{Location, NodeType};
-
 #[skip_serializing_none]
 #[derive(Serialize, Deserialize, Debug, Clone)]
-#[serde(tag = "name", rename_all = "camelCase")]
-pub enum BlockBreak {
-    Break {
-        #[serde(rename = "type")]
-        node_type: NodeType,
-        variant: BlockBreakVariant,
-        location: Option<Location>,
-    },
+#[serde(tag = "variant", rename_all = "lowercase")]
+pub enum Break {
+    Page(BreakInfo),
+    Thematic(BreakInfo),
 }
-impl BlockBreak {
+impl Break {
     fn new_page() -> Self {
-        Self::Break {
-            node_type: NodeType::Block,
-            variant: BlockBreakVariant::Page,
-            location: None,
-        }
+        Self::Page(BreakInfo {
+            info: BlockInfo {
+                id: None,
+                reftext: None,
+                metadata: None,
+                location: None,
+            },
+            title: None,
+        })
     }
 
     fn new_thematic() -> Self {
-        Self::Break {
-            node_type: NodeType::Block,
-            variant: BlockBreakVariant::Thematic,
-            location: None,
-        }
+        Self::Thematic(BreakInfo {
+            info: BlockInfo {
+                id: None,
+                reftext: None,
+                metadata: None,
+                location: None,
+            },
+            title: None,
+        })
     }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
-#[serde(rename_all = "camelCase")]
-pub enum BlockBreakVariant {
-    Page,
-    Thematic,
+#[serde(tag = "name", rename = "break")]
+pub struct BreakInfo {
+    #[serde(flatten)]
+    info: BlockInfo,
+    title: Option<Inlines>,
 }
 
 impl Block {
     pub fn new_page_break() -> Self {
-        Self::BlockBreak(BlockBreak::new_page())
+        Self::Break(Break::new_page())
     }
 
     pub fn new_thematic_break() -> Self {
-        Self::BlockBreak(BlockBreak::new_thematic())
+        Self::Break(Break::new_thematic())
     }
 }
