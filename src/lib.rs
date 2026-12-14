@@ -467,7 +467,13 @@ pub struct Parser<'input> {
 
 enum LineResult {
     Ok,
-    Reprocess,
+    Reprocess(LineKind),
+}
+
+struct LineInput<'input> {
+    raw: &'input str,
+    kind: LineKind,
+    number: usize,
 }
 
 impl<'input> Parser<'input> {
@@ -493,8 +499,19 @@ impl<'input> Parser<'input> {
     pub fn parse_to_asg(mut self) -> Result<Document, String> {
         let mut empty_count = 0usize;
         for (index, line) in self.text.lines().enumerate() {
-            while let LineResult::Reprocess = self.push_line(line, index + 1, empty_count)? {}
-            if line.is_empty() {
+            let mut kind = LineKind::parse(line);
+            let is_empty = matches!(kind, LineKind::Empty);
+            while let LineResult::Reprocess(return_kind) = self.push_line(
+                LineInput {
+                    raw: line,
+                    kind,
+                    number: index + 1,
+                },
+                empty_count,
+            )? {
+                kind = return_kind;
+            }
+            if is_empty {
                 empty_count += 1;
             } else if empty_count != 0 {
                 empty_count = 0;
@@ -505,23 +522,17 @@ impl<'input> Parser<'input> {
         Ok(doc)
     }
 
-    fn push_line(
-        &mut self,
-        line: &str,
-        _num: usize,
-        empty_count: usize,
-    ) -> Result<LineResult, String> {
+    fn push_line(&mut self, input: LineInput, empty_count: usize) -> Result<LineResult, String> {
         match self.state {
-            State::Start => {
-                if line.is_empty() || (line.starts_with("//") && !line.starts_with("///")) {
-                    Ok(LineResult::Ok)
-                } else {
+            State::Start => match input.kind {
+                LineKind::Empty | LineKind::CommentMarker => Ok(LineResult::Ok),
+                line_kind => {
                     self.state = State::Header(Default::default(), Default::default());
-                    Ok(LineResult::Reprocess)
+                    Ok(LineResult::Reprocess(line_kind))
                 }
-            }
-            State::Header(ref mut parser, ref mut header) => match parser.parse_line(line)? {
-                HeaderLineKind::NotHeader => {
+            },
+            State::Header(ref mut parser, ref mut header) => match parser.parse_line(input)? {
+                HeaderLineKind::NotHeader(line_kind) => {
                     if matches!(self.doctype, Doctype::Manpage)
                         && header
                             .clone()
@@ -533,7 +544,7 @@ impl<'input> Parser<'input> {
                     } else {
                         let doc = Document::new_with_header(header.as_deref().cloned());
                         self.state = State::Body(Default::default(), Box::new(doc));
-                        Ok(LineResult::Reprocess)
+                        Ok(LineResult::Reprocess(line_kind))
                     }
                 }
                 HeaderLineKind::End => {
@@ -551,7 +562,7 @@ impl<'input> Parser<'input> {
                         Ok(LineResult::Ok)
                     }
                 }
-                HeaderLineKind::Title(title) => {
+                HeaderLineKind::Title(title, line_kind) => {
                     if let Some(DocumentHeader {
                         header: Some(TitleAndAuthors { title: Some(_), .. }),
                         ..
@@ -560,7 +571,7 @@ impl<'input> Parser<'input> {
                         if matches!(self.doctype, Doctype::Book) {
                             let doc = Document::new_with_header(header.as_deref().cloned());
                             self.state = State::Body(Default::default(), Box::new(doc));
-                            Ok(LineResult::Reprocess)
+                            Ok(LineResult::Reprocess(line_kind))
                         } else {
                             Err("level 0 sections can only be used when doctype is book"
                                 .to_string())
@@ -685,7 +696,7 @@ impl<'input> Parser<'input> {
                 HeaderLineKind::Wrap | HeaderLineKind::Comment => Ok(LineResult::Ok),
             },
             State::Body(ref mut parser, ref mut doc) => {
-                match parser.parse_line(line, 0, empty_count)? {
+                match parser.parse_line(input, 0, empty_count)? {
                     SectionLineKind::End(0, title) => {
                         match self.doctype {
                             Doctype::Book => {
@@ -732,11 +743,11 @@ impl<'input> Parser<'input> {
                         doc.blocks.0.push(block);
                         Ok(LineResult::Ok)
                     }
-                    SectionLineKind::EndWithNesting(block) => {
+                    SectionLineKind::EndWithNesting(block, line_kind) => {
                         doc.blocks.0.push(block);
-                        Ok(LineResult::Reprocess)
+                        Ok(LineResult::Reprocess(line_kind))
                     }
-                    SectionLineKind::Reprocess => Ok(LineResult::Ok),
+                    SectionLineKind::Reprocess(line_kind) => Ok(LineResult::Reprocess(line_kind)),
                     SectionLineKind::Skip | SectionLineKind::Comment | SectionLineKind::Nest => {
                         Ok(LineResult::Ok)
                     }

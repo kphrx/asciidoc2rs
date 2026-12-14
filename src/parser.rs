@@ -1,7 +1,7 @@
 use crate::asg::block::{
     Block, DiscreteHeading, DlistItem, ListItem, NonSectionBlockBody, Section, SectionOrBlock,
 };
-use crate::LineKind;
+use crate::{LineInput, LineKind};
 use std::collections::HashMap;
 use std::mem;
 
@@ -14,9 +14,9 @@ pub(crate) enum HeaderParser {
     Wrapped(String, String),
 }
 impl HeaderParser {
-    pub(crate) fn parse_line(&mut self, line: &str) -> Result<HeaderLineKind, String> {
+    pub(crate) fn parse_line(&mut self, input: LineInput) -> Result<HeaderLineKind, String> {
         match self {
-            Self::Line => match LineKind::parse(line) {
+            Self::Line => match input.kind {
                 LineKind::Empty => Ok(HeaderLineKind::End),
                 LineKind::CommentMarker => Ok(HeaderLineKind::Comment),
                 LineKind::ClearDocumentAttribute(attr_name) => {
@@ -45,11 +45,14 @@ impl HeaderParser {
                 }
                 LineKind::HeadingMarker { level: 0, title } => {
                     *self = Self::AuthorLine;
-                    Ok(HeaderLineKind::Title(title))
+                    Ok(HeaderLineKind::Title(
+                        title.clone(),
+                        LineKind::HeadingMarker { level: 0, title },
+                    ))
                 }
-                _ => Ok(HeaderLineKind::NotHeader),
+                line_kind => Ok(HeaderLineKind::NotHeader(line_kind)),
             },
-            Self::AuthorLine => match LineKind::parse(line) {
+            Self::AuthorLine => match input.kind {
                 LineKind::Empty => {
                     *self = Self::Line;
                     Ok(HeaderLineKind::End)
@@ -85,10 +88,10 @@ impl HeaderParser {
                 }
                 _ => {
                     *self = Self::RevisionLine;
-                    Ok(HeaderLineKind::Authors(Self::parse_author_line(line)?))
+                    Ok(HeaderLineKind::Authors(Self::parse_author_line(input.raw)?))
                 }
             },
-            Self::RevisionLine => match LineKind::parse(line) {
+            Self::RevisionLine => match input.kind {
                 LineKind::Empty => {
                     *self = Self::Line;
                     Ok(HeaderLineKind::End)
@@ -124,20 +127,20 @@ impl HeaderParser {
                 }
                 _ => {
                     *self = Self::Line;
-                    Self::parse_revision_line(line)
+                    Self::parse_revision_line(input.raw)
                 }
             },
             Self::Wrapped(name, value) => {
-                if let Some(wrapped_value) = line.strip_suffix(" + \\") {
+                if let Some(wrapped_value) = input.raw.strip_suffix(" + \\") {
                     value.push_str(wrapped_value);
                     value.push('\n');
                     Ok(HeaderLineKind::Wrap)
-                } else if let Some(wrapped_value) = line.strip_suffix(" \\") {
+                } else if let Some(wrapped_value) = input.raw.strip_suffix(" \\") {
                     value.push_str(wrapped_value);
                     value.push(' ');
                     Ok(HeaderLineKind::Wrap)
                 } else {
-                    value.push_str(line);
+                    value.push_str(input.raw);
                     let result = HeaderLineKind::Attribute(name.to_string(), value.to_string());
                     *self = Self::Line;
                     Ok(result)
@@ -230,10 +233,10 @@ impl HeaderParser {
 
 #[derive(Debug)]
 pub(crate) enum HeaderLineKind {
-    NotHeader,
+    NotHeader(LineKind),
     End,
     Comment,
-    Title(String),
+    Title(String, LineKind),
     Authors(Vec<Author>),
     Revision(String, Option<String>, Option<String>),
     Attribute(String, String),
@@ -289,12 +292,12 @@ pub(crate) enum SectionParser {
 impl SectionParser {
     pub(crate) fn parse_line(
         &mut self,
-        line: &str,
+        input: LineInput,
         level: usize,
         empty_count: usize,
     ) -> Result<SectionLineKind, String> {
         match self {
-            Self::Line => match LineKind::parse(line) {
+            Self::Line => match input.kind {
                 LineKind::Empty => Ok(SectionLineKind::Skip),
                 LineKind::CommentMarker => Ok(SectionLineKind::Comment),
                 LineKind::CommentDelimiter(delimiter) => {
@@ -317,98 +320,98 @@ impl SectionParser {
                             ParentVariant::Caution,
                             positional,
                             named,
-                            line.to_string(),
+                            input.raw.to_string(),
                         ),
                         Some("IMPORTANT") => Self::MasqueradingParent(
                             ParentVariant::Important,
                             positional,
                             named,
-                            line.to_string(),
+                            input.raw.to_string(),
                         ),
                         Some("NOTE") => Self::MasqueradingParent(
                             ParentVariant::Note,
                             positional,
                             named,
-                            line.to_string(),
+                            input.raw.to_string(),
                         ),
                         Some("TIP") => Self::MasqueradingParent(
                             ParentVariant::Tip,
                             positional,
                             named,
-                            line.to_string(),
+                            input.raw.to_string(),
                         ),
                         Some("WARNING") => Self::MasqueradingParent(
                             ParentVariant::Warning,
                             positional,
                             named,
-                            line.to_string(),
+                            input.raw.to_string(),
                         ),
                         Some("example") => Self::MasqueradingParent(
                             ParentVariant::Example,
                             positional,
                             named,
-                            line.to_string(),
+                            input.raw.to_string(),
                         ),
                         Some("sidebar") => Self::MasqueradingParent(
                             ParentVariant::Sidebar,
                             positional,
                             named,
-                            line.to_string(),
+                            input.raw.to_string(),
                         ),
                         Some("quote") => Self::MasqueradingParent(
                             ParentVariant::Quote,
                             positional,
                             named,
-                            line.to_string(),
+                            input.raw.to_string(),
                         ),
                         Some("open") => Self::MasqueradingParent(
                             ParentVariant::Open,
                             positional,
                             named,
-                            line.to_string(),
+                            input.raw.to_string(),
                         ),
 
                         Some("listing") => Self::MasqueradingLeaf(
                             LeafVariant::Listing,
                             positional,
                             named,
-                            line.to_string(),
+                            input.raw.to_string(),
                         ),
                         Some("literal") => Self::MasqueradingLeaf(
                             LeafVariant::Literal,
                             positional,
                             named,
-                            line.to_string(),
+                            input.raw.to_string(),
                         ),
                         Some("pass") => Self::MasqueradingLeaf(
                             LeafVariant::Passthrough,
                             positional,
                             named,
-                            line.to_string(),
+                            input.raw.to_string(),
                         ),
                         Some("source") => Self::MasqueradingLeaf(
                             LeafVariant::Source,
                             positional,
                             named,
-                            line.to_string(),
+                            input.raw.to_string(),
                         ),
                         Some("stem") => Self::MasqueradingLeaf(
                             LeafVariant::Stem,
                             positional,
                             named,
-                            line.to_string(),
+                            input.raw.to_string(),
                         ),
                         Some("verse") => Self::MasqueradingLeaf(
                             LeafVariant::Verse,
                             positional,
                             named,
-                            line.to_string(),
+                            input.raw.to_string(),
                         ),
 
                         Some("comment") => {
-                            Self::MasqueradingComment(positional, named, line.to_string())
+                            Self::MasqueradingComment(positional, named, input.raw.to_string())
                         }
-                        _ => Self::Attributed(positional, named, line.to_string()),
+                        _ => Self::Attributed(positional, named, input.raw.to_string()),
                     };
                     Ok(SectionLineKind::Nest)
                 }
@@ -548,7 +551,7 @@ impl SectionParser {
                         }
                         (n, _, _, _) if n == "toc" => Err(format!(
                             "table of contents macro not allow target and attributes: {}",
-                            line
+                            input.raw
                         )),
                         (n, t, _, _) => Err(format!("unsupported block macro: {}::{}[]", n, t)),
                     }?;
@@ -561,7 +564,7 @@ impl SectionParser {
                         *self = Self::Break(BreakVariant::Page);
                         Ok(SectionLineKind::Nest)
                     } else {
-                        *self = Self::Paragraph(line.to_string());
+                        *self = Self::Paragraph(input.raw.to_string());
                         Ok(SectionLineKind::Nest)
                     }
                 }
@@ -570,7 +573,7 @@ impl SectionParser {
                         *self = Self::Break(BreakVariant::Thematic);
                         Ok(SectionLineKind::Nest)
                     } else {
-                        *self = Self::Paragraph(line.to_string());
+                        *self = Self::Paragraph(input.raw.to_string());
                         Ok(SectionLineKind::Nest)
                     }
                 }
@@ -579,15 +582,15 @@ impl SectionParser {
                 | LineKind::BooleanDocumentAttribute(_)
                 | LineKind::DocumentAttribute(_, _) => {
                     eprintln!("WARN: unsupported unset a document attribute in the body");
-                    *self = Self::Paragraph(line.to_string());
+                    *self = Self::Paragraph(input.raw.to_string());
                     Ok(SectionLineKind::Nest)
                 }
                 LineKind::Unknown | LineKind::InterruptingLine => {
-                    *self = Self::Paragraph(line.to_string());
+                    *self = Self::Paragraph(input.raw.to_string());
                     Ok(SectionLineKind::Nest)
                 }
             },
-            Self::Attributed(positional, named, _raw) => match LineKind::parse(line) {
+            Self::Attributed(positional, named, _raw) => match input.kind {
                 LineKind::Empty => {
                     *self = Self::Line;
                     Err("attribute lists deny?".to_string())
@@ -660,14 +663,14 @@ impl SectionParser {
                     *self = Self::AttributedParagraph(
                         mem::take(positional),
                         mem::take(named),
-                        line.to_string(),
+                        input.raw.to_string(),
                     );
                     Ok(SectionLineKind::Nest)
                 }
                 k => todo!("parse_line: SectionParser::{:?}: LineKind::{:?}", self, k),
             },
             Self::MasqueradingParent(variant, _positional, _named, _raw) => {
-                match (LineKind::parse(line), *variant) {
+                match (input.kind, *variant) {
                     (LineKind::Empty, _) => {
                         *self = Self::Line;
                         Err("attribute lists deny?".to_string())
@@ -730,7 +733,7 @@ impl SectionParser {
                 }
             }
             Self::MasqueradingLeaf(variant, positional, named, _raw) => {
-                match (LineKind::parse(line), *variant) {
+                match (input.kind, *variant) {
                     (LineKind::Empty, _) => {
                         *self = Self::Line;
                         Err("attribute lists deny?".to_string())
@@ -790,14 +793,14 @@ impl SectionParser {
                             v,
                             mem::take(positional),
                             mem::take(named),
-                            line.to_string(),
+                            input.raw.to_string(),
                         );
                         Ok(SectionLineKind::Nest)
                     }
                     (k, _) => todo!("parse_line: SectionParser::{:?}: LineKind::{:?}", self, k),
                 }
             }
-            Self::MasqueradingComment(_positional, _named, _raw) => match LineKind::parse(line) {
+            Self::MasqueradingComment(_positional, _named, _raw) => match input.kind {
                 LineKind::Empty => {
                     *self = Self::Line;
                     Err("attribute lists deny?".to_string())
@@ -816,7 +819,7 @@ impl SectionParser {
                 }
                 k => todo!("parse_line: SectionParser::{:?}: LineKind::{:?}", self, k),
             },
-            Self::Paragraph(l) => match LineKind::parse(line) {
+            Self::Paragraph(l) => match input.kind {
                 LineKind::Empty => {
                     let p = Block::new_paragraph(l);
                     *self = Self::Line;
@@ -834,18 +837,18 @@ impl SectionParser {
                 }
                 LineKind::InterruptingLine => {
                     let p = Block::new_paragraph(l);
-                    *self = Self::Paragraph(line.to_string());
+                    *self = Self::Paragraph(input.raw.to_string());
                     Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(Box::new(
                         p,
                     ))))
                 }
                 _ => {
                     l.push('\n');
-                    l.push_str(line);
+                    l.push_str(input.raw);
                     Ok(SectionLineKind::Nest)
                 }
             },
-            Self::AttributedParagraph(_positional, _named, l) => match LineKind::parse(line) {
+            Self::AttributedParagraph(_positional, _named, l) => match input.kind {
                 LineKind::Empty => {
                     let p = Block::new_paragraph(l);
                     *self = Self::Line;
@@ -863,36 +866,34 @@ impl SectionParser {
                 }
                 _ => {
                     l.push('\n');
-                    l.push_str(line);
+                    l.push_str(input.raw);
                     Ok(SectionLineKind::Nest)
                 }
             },
-            Self::MasqueradingParagraph(variant, _positional, _named, l) => {
-                match LineKind::parse(line) {
-                    LineKind::Empty => {
-                        let block = variant.to_leaf(l);
-                        *self = Self::Line;
-                        Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(Box::new(
-                            block,
-                        ))))
-                    }
-                    LineKind::CommentMarker => Ok(SectionLineKind::Comment),
-                    LineKind::CommentDelimiter(delimiter) => {
-                        let block = variant.to_leaf(l);
-                        *self = Self::DelimitedComment(delimiter);
-                        Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(Box::new(
-                            block,
-                        ))))
-                    }
-                    _ => {
-                        l.push('\n');
-                        l.push_str(line);
-                        Ok(SectionLineKind::Nest)
-                    }
+            Self::MasqueradingParagraph(variant, _positional, _named, l) => match input.kind {
+                LineKind::Empty => {
+                    let block = variant.to_leaf(l);
+                    *self = Self::Line;
+                    Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(Box::new(
+                        block,
+                    ))))
                 }
-            }
+                LineKind::CommentMarker => Ok(SectionLineKind::Comment),
+                LineKind::CommentDelimiter(delimiter) => {
+                    let block = variant.to_leaf(l);
+                    *self = Self::DelimitedComment(delimiter);
+                    Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(Box::new(
+                        block,
+                    ))))
+                }
+                _ => {
+                    l.push('\n');
+                    l.push_str(input.raw);
+                    Ok(SectionLineKind::Nest)
+                }
+            },
             Self::List(parser, variant, items, marker, principal, blocks) => {
-                match parser.parse_line(line, empty_count)? {
+                match parser.parse_line(input, empty_count)? {
                     ListLineKind::InterruptingEnd(_) => {
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
@@ -925,7 +926,7 @@ impl SectionParser {
                     }
                     ListLineKind::Marker(_, _) | ListLineKind::Nest => Ok(SectionLineKind::Nest),
                     ListLineKind::Skip => Ok(SectionLineKind::Skip),
-                    ListLineKind::End => {
+                    ListLineKind::End(line_kind) => {
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
                             principal,
@@ -933,11 +934,12 @@ impl SectionParser {
                         ));
                         let list = variant.to_list(marker.to_string(), items.to_vec())?;
                         *self = Self::Line;
-                        Ok(SectionLineKind::EndWithNesting(SectionOrBlock::Block(
-                            Box::new(list),
-                        )))
+                        Ok(SectionLineKind::EndWithNesting(
+                            SectionOrBlock::Block(Box::new(list)),
+                            line_kind,
+                        ))
                     }
-                    ListLineKind::EndWithNesting(b) => {
+                    ListLineKind::EndWithNesting(b, line_kind) => {
                         blocks.push(b);
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
@@ -946,9 +948,10 @@ impl SectionParser {
                         ));
                         let list = variant.to_list(marker.to_string(), items.to_vec())?;
                         *self = Self::Line;
-                        Ok(SectionLineKind::EndWithNesting(SectionOrBlock::Block(
-                            Box::new(list),
-                        )))
+                        Ok(SectionLineKind::EndWithNesting(
+                            SectionOrBlock::Block(Box::new(list)),
+                            line_kind,
+                        ))
                     }
                     k => todo!(
                         "parse_line: SectionParser::{:?}: ListLineKind::{:?}",
@@ -958,7 +961,7 @@ impl SectionParser {
                 }
             }
             Self::Dlist(parser, items, marker, terms, principal, blocks) => {
-                match parser.parse_line(line, empty_count)? {
+                match parser.parse_line(input, empty_count)? {
                     DlistLineKind::InterruptingEnd(_) => {
                         items.push(DlistItem::new_with_blocks(
                             marker.to_string(),
@@ -1003,7 +1006,7 @@ impl SectionParser {
                 }
             }
             Self::Section(parser, sl, title, blocks) => {
-                match parser.parse_line(line, *sl, empty_count)? {
+                match parser.parse_line(input, *sl, empty_count)? {
                     SectionLineKind::End(l, t) => {
                         let sec = Section::new_with_blocks(*sl, title, mem::take(blocks));
                         *self = Self::Line; // end
@@ -1030,17 +1033,19 @@ impl SectionParser {
                         blocks.push(body);
                         Ok(SectionLineKind::Nest)
                     }
-                    SectionLineKind::EndWithNesting(body) => {
+                    SectionLineKind::EndWithNesting(body, line_kind) => {
                         blocks.push(body);
-                        Ok(SectionLineKind::Reprocess)
+                        Ok(SectionLineKind::Reprocess(line_kind))
                     }
-                    SectionLineKind::Reprocess => Ok(SectionLineKind::Reprocess),
+                    SectionLineKind::Reprocess(line_kind) => {
+                        Ok(SectionLineKind::Reprocess(line_kind))
+                    }
                     SectionLineKind::Skip | SectionLineKind::Nest | SectionLineKind::Comment => {
                         Ok(SectionLineKind::Nest)
                     }
                 }
             }
-            Self::DelimitedComment(delimiter) => match LineKind::parse(line) {
+            Self::DelimitedComment(delimiter) => match input.kind {
                 LineKind::CommentDelimiter(d) | LineKind::OpenDelimiter(d) if d == *delimiter => {
                     *self = Self::Line;
                     Ok(SectionLineKind::Comment)
@@ -1048,7 +1053,7 @@ impl SectionParser {
                 _ => Ok(SectionLineKind::Comment),
             },
             Self::Delimited(parser, variant, delimiter, blocks) => {
-                match parser.parse_line(line, empty_count)? {
+                match parser.parse_line(input, empty_count)? {
                     ParentLineKind::Delimiter(d) if d == *delimiter => {
                         if let Some(block) = parser.finish() {
                             blocks.push(block)
@@ -1063,18 +1068,20 @@ impl SectionParser {
                         blocks.push(*block);
                         Ok(SectionLineKind::Nest)
                     }
-                    ParentLineKind::EndWithNesting(block) => {
+                    ParentLineKind::EndWithNesting(block, line_kind) => {
                         blocks.push(*block);
-                        Ok(SectionLineKind::Reprocess)
+                        Ok(SectionLineKind::Reprocess(line_kind))
                     }
-                    ParentLineKind::Reprocess => Ok(SectionLineKind::Reprocess),
+                    ParentLineKind::Reprocess(line_kind) => {
+                        Ok(SectionLineKind::Reprocess(line_kind))
+                    }
                     ParentLineKind::Comment
                     | ParentLineKind::Skip
                     | ParentLineKind::Delimiter(_)
                     | ParentLineKind::Nest => Ok(SectionLineKind::Nest),
                 }
             }
-            Self::DelimitedLeaf(variant, delimiter, lines) => match LineKind::parse(line) {
+            Self::DelimitedLeaf(variant, delimiter, lines) => match input.kind {
                 LineKind::QuoteDelimiter(d)
                 | LineKind::ListingDelimiter(d)
                 | LineKind::LiteralDelimiter(d)
@@ -1090,32 +1097,32 @@ impl SectionParser {
                     ))))
                 }
                 _ => {
-                    lines.push(line.to_string());
+                    lines.push(input.raw.to_string());
                     Ok(SectionLineKind::Nest)
                 }
             },
-            Self::Break(BreakVariant::Page) => match LineKind::parse(line) {
+            Self::Break(BreakVariant::Page) => match input.kind {
                 LineKind::Empty => {
                     *self = Self::Line;
                     Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(Box::new(
                         Block::new_page_break(),
                     ))))
                 }
-                _ => {
+                line_kind => {
                     *self = Self::Paragraph("<<<".to_string());
-                    Ok(SectionLineKind::Reprocess)
+                    Ok(SectionLineKind::Reprocess(line_kind))
                 }
             },
-            Self::Break(BreakVariant::Thematic) => match LineKind::parse(line) {
+            Self::Break(BreakVariant::Thematic) => match input.kind {
                 LineKind::Empty => {
                     *self = Self::Line;
                     Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(Box::new(
                         Block::new_thematic_break(),
                     ))))
                 }
-                _ => {
+                line_kind => {
                     *self = Self::Paragraph("'''".to_string());
-                    Ok(SectionLineKind::Reprocess)
+                    Ok(SectionLineKind::Reprocess(line_kind))
                 }
             },
         }
@@ -1199,8 +1206,8 @@ pub(crate) enum SectionLineKind {
     SectionEnd(Box<Section>, usize, String),
     Nest,
     NestedEnd(SectionOrBlock),
-    EndWithNesting(SectionOrBlock),
-    Reprocess,
+    EndWithNesting(SectionOrBlock, LineKind),
+    Reprocess(LineKind),
 }
 
 #[derive(Debug, Default)]
@@ -1241,9 +1248,13 @@ pub(crate) enum ParentParser {
     Break(BreakVariant),
 }
 impl ParentParser {
-    fn parse_line(&mut self, line: &str, empty_count: usize) -> Result<ParentLineKind, String> {
+    fn parse_line(
+        &mut self,
+        input: LineInput,
+        empty_count: usize,
+    ) -> Result<ParentLineKind, String> {
         match self {
-            Self::Line => match LineKind::parse(line) {
+            Self::Line => match input.kind {
                 LineKind::Empty => Ok(ParentLineKind::Skip),
                 LineKind::CommentMarker => Ok(ParentLineKind::Comment),
                 LineKind::CommentDelimiter(delimiter) => {
@@ -1259,98 +1270,98 @@ impl ParentParser {
                             ParentVariant::Caution,
                             positional,
                             named,
-                            line.to_string(),
+                            input.raw.to_string(),
                         ),
                         Some("IMPORTANT") => Self::MasqueradingParent(
                             ParentVariant::Important,
                             positional,
                             named,
-                            line.to_string(),
+                            input.raw.to_string(),
                         ),
                         Some("NOTE") => Self::MasqueradingParent(
                             ParentVariant::Note,
                             positional,
                             named,
-                            line.to_string(),
+                            input.raw.to_string(),
                         ),
                         Some("TIP") => Self::MasqueradingParent(
                             ParentVariant::Tip,
                             positional,
                             named,
-                            line.to_string(),
+                            input.raw.to_string(),
                         ),
                         Some("WARNING") => Self::MasqueradingParent(
                             ParentVariant::Warning,
                             positional,
                             named,
-                            line.to_string(),
+                            input.raw.to_string(),
                         ),
                         Some("example") => Self::MasqueradingParent(
                             ParentVariant::Example,
                             positional,
                             named,
-                            line.to_string(),
+                            input.raw.to_string(),
                         ),
                         Some("sidebar") => Self::MasqueradingParent(
                             ParentVariant::Sidebar,
                             positional,
                             named,
-                            line.to_string(),
+                            input.raw.to_string(),
                         ),
                         Some("quote") => Self::MasqueradingParent(
                             ParentVariant::Quote,
                             positional,
                             named,
-                            line.to_string(),
+                            input.raw.to_string(),
                         ),
                         Some("open") => Self::MasqueradingParent(
                             ParentVariant::Open,
                             positional,
                             named,
-                            line.to_string(),
+                            input.raw.to_string(),
                         ),
 
                         Some("listing") => Self::MasqueradingLeaf(
                             LeafVariant::Listing,
                             positional,
                             named,
-                            line.to_string(),
+                            input.raw.to_string(),
                         ),
                         Some("literal") => Self::MasqueradingLeaf(
                             LeafVariant::Literal,
                             positional,
                             named,
-                            line.to_string(),
+                            input.raw.to_string(),
                         ),
                         Some("pass") => Self::MasqueradingLeaf(
                             LeafVariant::Passthrough,
                             positional,
                             named,
-                            line.to_string(),
+                            input.raw.to_string(),
                         ),
                         Some("source") => Self::MasqueradingLeaf(
                             LeafVariant::Source,
                             positional,
                             named,
-                            line.to_string(),
+                            input.raw.to_string(),
                         ),
                         Some("stem") => Self::MasqueradingLeaf(
                             LeafVariant::Stem,
                             positional,
                             named,
-                            line.to_string(),
+                            input.raw.to_string(),
                         ),
                         Some("verse") => Self::MasqueradingLeaf(
                             LeafVariant::Verse,
                             positional,
                             named,
-                            line.to_string(),
+                            input.raw.to_string(),
                         ),
 
                         Some("comment") => {
-                            Self::MasqueradingComment(positional, named, line.to_string())
+                            Self::MasqueradingComment(positional, named, input.raw.to_string())
                         }
-                        _ => Self::Attributed(positional, named, line.to_string()),
+                        _ => Self::Attributed(positional, named, input.raw.to_string()),
                     };
                     Ok(ParentLineKind::Nest)
                 }
@@ -1496,7 +1507,7 @@ impl ParentParser {
                         }
                         (n, _, _, _) if n == "toc" => Err(format!(
                             "table of contents macro not allow target and attributes: {}",
-                            line
+                            input.raw
                         )),
                         (n, t, _, _) => Err(format!("unsupported block macro: {}::{}[]", n, t)),
                     }?;
@@ -1507,7 +1518,7 @@ impl ParentParser {
                         *self = Self::Break(BreakVariant::Page);
                         Ok(ParentLineKind::Nest)
                     } else {
-                        *self = Self::Paragraph(line.to_string());
+                        *self = Self::Paragraph(input.raw.to_string());
                         Ok(ParentLineKind::Nest)
                     }
                 }
@@ -1516,7 +1527,7 @@ impl ParentParser {
                         *self = Self::Break(BreakVariant::Thematic);
                         Ok(ParentLineKind::Nest)
                     } else {
-                        *self = Self::Paragraph(line.to_string());
+                        *self = Self::Paragraph(input.raw.to_string());
                         Ok(ParentLineKind::Nest)
                     }
                 }
@@ -1525,16 +1536,16 @@ impl ParentParser {
                 | LineKind::BooleanDocumentAttribute(_)
                 | LineKind::DocumentAttribute(_, _) => {
                     eprintln!("WARN: unsupported unset a document attribute in the body");
-                    *self = Self::Paragraph(line.to_string());
+                    *self = Self::Paragraph(input.raw.to_string());
                     Ok(ParentLineKind::Nest)
                 }
                 LineKind::Unknown => {
-                    *self = Self::Paragraph(line.to_string());
+                    *self = Self::Paragraph(input.raw.to_string());
                     Ok(ParentLineKind::Nest)
                 }
                 k => todo!("parse_line: ParentParser::{:?}: LineKind::{:?}", self, k),
             },
-            Self::Attributed(positional, named, _raw) => match LineKind::parse(line) {
+            Self::Attributed(positional, named, _raw) => match input.kind {
                 LineKind::Empty => {
                     *self = Self::Line;
                     Err("attribute lists deny?".to_string())
@@ -1613,14 +1624,14 @@ impl ParentParser {
                     *self = Self::AttributedParagraph(
                         mem::take(positional),
                         mem::take(named),
-                        line.to_string(),
+                        input.raw.to_string(),
                     );
                     Ok(ParentLineKind::Nest)
                 }
                 k => todo!("parse_line: ParentParser::{:?}: LineKind::{:?}", self, k),
             },
             Self::MasqueradingParent(variant, _positional, _named, _raw) => {
-                match (LineKind::parse(line), *variant) {
+                match (input.kind, *variant) {
                     (LineKind::Empty, _) => {
                         *self = Self::Line;
                         Err("attribute lists deny?".to_string())
@@ -1683,7 +1694,7 @@ impl ParentParser {
                 }
             }
             Self::MasqueradingLeaf(variant, positional, named, _raw) => {
-                match (LineKind::parse(line), *variant) {
+                match (input.kind, *variant) {
                     (LineKind::Empty, _) => {
                         *self = Self::Line;
                         Err("attribute lists deny?".to_string())
@@ -1743,14 +1754,14 @@ impl ParentParser {
                             v,
                             mem::take(positional),
                             mem::take(named),
-                            line.to_string(),
+                            input.raw.to_string(),
                         );
                         Ok(ParentLineKind::Nest)
                     }
                     (k, _) => todo!("parse_line: ParentParser::{:?}: LineKind::{:?}", self, k),
                 }
             }
-            Self::MasqueradingComment(_positional, _named, _raw) => match LineKind::parse(line) {
+            Self::MasqueradingComment(_positional, _named, _raw) => match input.kind {
                 LineKind::Empty => {
                     *self = Self::Line;
                     Err("attribute lists deny?".to_string())
@@ -1769,7 +1780,7 @@ impl ParentParser {
                 }
                 k => todo!("parse_line: ParentParser::{:?}: LineKind::{:?}", self, k),
             },
-            Self::Paragraph(l) => match LineKind::parse(line) {
+            Self::Paragraph(l) => match input.kind {
                 LineKind::Empty => {
                     let p = Block::new_paragraph(l);
                     *self = Self::Line;
@@ -1781,24 +1792,24 @@ impl ParentParser {
                     *self = Self::DelimitedComment(delimiter);
                     Ok(ParentLineKind::NestedEnd(Box::new(p)))
                 }
-                LineKind::ExampleDelimiter(_)
+                line_kind @ (LineKind::ExampleDelimiter(_)
                 | LineKind::SidebarDelimiter(_)
                 | LineKind::QuoteDelimiter(_)
                 | LineKind::OpenDelimiter(_)
                 | LineKind::ListingDelimiter(_)
                 | LineKind::LiteralDelimiter(_)
-                | LineKind::PassthroughDelimiter(_) => {
+                | LineKind::PassthroughDelimiter(_)) => {
                     let p = Block::new_paragraph(l);
                     *self = Self::Line;
-                    Ok(ParentLineKind::EndWithNesting(Box::new(p)))
+                    Ok(ParentLineKind::EndWithNesting(Box::new(p), line_kind))
                 }
                 _ => {
                     l.push('\n');
-                    l.push_str(line);
+                    l.push_str(input.raw);
                     Ok(ParentLineKind::Nest)
                 }
             },
-            Self::AttributedParagraph(_positional, _named, l) => match LineKind::parse(line) {
+            Self::AttributedParagraph(_positional, _named, l) => match input.kind {
                 LineKind::Empty => {
                     let p = Block::new_paragraph(l);
                     *self = Self::Line;
@@ -1812,32 +1823,30 @@ impl ParentParser {
                 }
                 _ => {
                     l.push('\n');
-                    l.push_str(line);
+                    l.push_str(input.raw);
                     Ok(ParentLineKind::Nest)
                 }
             },
-            Self::MasqueradingParagraph(variant, _positional, _named, l) => {
-                match LineKind::parse(line) {
-                    LineKind::Empty => {
-                        let block = variant.to_leaf(l);
-                        *self = Self::Line;
-                        Ok(ParentLineKind::NestedEnd(Box::new(block)))
-                    }
-                    LineKind::CommentMarker => Ok(ParentLineKind::Comment),
-                    LineKind::CommentDelimiter(delimiter) => {
-                        let block = variant.to_leaf(l);
-                        *self = Self::DelimitedComment(delimiter);
-                        Ok(ParentLineKind::NestedEnd(Box::new(block)))
-                    }
-                    _ => {
-                        l.push('\n');
-                        l.push_str(line);
-                        Ok(ParentLineKind::Nest)
-                    }
+            Self::MasqueradingParagraph(variant, _positional, _named, l) => match input.kind {
+                LineKind::Empty => {
+                    let block = variant.to_leaf(l);
+                    *self = Self::Line;
+                    Ok(ParentLineKind::NestedEnd(Box::new(block)))
                 }
-            }
+                LineKind::CommentMarker => Ok(ParentLineKind::Comment),
+                LineKind::CommentDelimiter(delimiter) => {
+                    let block = variant.to_leaf(l);
+                    *self = Self::DelimitedComment(delimiter);
+                    Ok(ParentLineKind::NestedEnd(Box::new(block)))
+                }
+                _ => {
+                    l.push('\n');
+                    l.push_str(input.raw);
+                    Ok(ParentLineKind::Nest)
+                }
+            },
             Self::List(parser, variant, items, marker, principal, blocks) => {
-                match parser.parse_line(line, empty_count)? {
+                match parser.parse_line(input, empty_count)? {
                     ListLineKind::InterruptingEnd(_) => {
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
@@ -1865,7 +1874,7 @@ impl ParentParser {
                     ListLineKind::Skip => Ok(ParentLineKind::Skip),
                     ListLineKind::Marker(_, _) => Ok(ParentLineKind::Nest),
                     ListLineKind::Delimiter(delimiter) => Ok(ParentLineKind::Delimiter(delimiter)),
-                    ListLineKind::End => {
+                    ListLineKind::End(line_kind) => {
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
                             principal,
@@ -1873,9 +1882,9 @@ impl ParentParser {
                         ));
                         let list = variant.to_list(marker.to_string(), items.to_vec())?;
                         *self = Self::Line;
-                        Ok(ParentLineKind::EndWithNesting(Box::new(list)))
+                        Ok(ParentLineKind::EndWithNesting(Box::new(list), line_kind))
                     }
-                    ListLineKind::EndWithNesting(child) => {
+                    ListLineKind::EndWithNesting(child, line_kind) => {
                         blocks.push(child);
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
@@ -1884,7 +1893,7 @@ impl ParentParser {
                         ));
                         let list = variant.to_list(marker.to_string(), items.to_vec())?;
                         *self = Self::Line;
-                        Ok(ParentLineKind::EndWithNesting(Box::new(list)))
+                        Ok(ParentLineKind::EndWithNesting(Box::new(list), line_kind))
                     }
                     k => todo!(
                         "parse_line: ParentParser::{:?}: ListLineKind::{:?}",
@@ -1893,7 +1902,7 @@ impl ParentParser {
                     ),
                 }
             }
-            Self::DelimitedComment(delimiter) => match LineKind::parse(line) {
+            Self::DelimitedComment(delimiter) => match input.kind {
                 LineKind::CommentDelimiter(d) | LineKind::OpenDelimiter(d) if d == *delimiter => {
                     *self = Self::Line;
                     Ok(ParentLineKind::Comment)
@@ -1901,7 +1910,7 @@ impl ParentParser {
                 _ => Ok(ParentLineKind::Comment),
             },
             Self::Delimited(parser, variant, delimiter, blocks) => {
-                match parser.parse_line(line, empty_count)? {
+                match parser.parse_line(input, empty_count)? {
                     ParentLineKind::Delimiter(d) if d == *delimiter => {
                         if let Some(block) = parser.finish() {
                             blocks.push(block)
@@ -1914,18 +1923,20 @@ impl ParentParser {
                         blocks.push(*block);
                         Ok(ParentLineKind::Nest)
                     }
-                    ParentLineKind::EndWithNesting(block) => {
+                    ParentLineKind::EndWithNesting(block, line_kind) => {
                         blocks.push(*block);
-                        Ok(ParentLineKind::Reprocess)
+                        Ok(ParentLineKind::Reprocess(line_kind))
                     }
-                    ParentLineKind::Reprocess => Ok(ParentLineKind::Reprocess),
+                    ParentLineKind::Reprocess(line_kind) => {
+                        Ok(ParentLineKind::Reprocess(line_kind))
+                    }
                     ParentLineKind::Comment
                     | ParentLineKind::Skip
                     | ParentLineKind::Delimiter(_)
                     | ParentLineKind::Nest => Ok(ParentLineKind::Nest),
                 }
             }
-            Self::DelimitedLeaf(variant, delimiter, lines) => match LineKind::parse(line) {
+            Self::DelimitedLeaf(variant, delimiter, lines) => match input.kind {
                 LineKind::QuoteDelimiter(d)
                 | LineKind::ListingDelimiter(d)
                 | LineKind::LiteralDelimiter(d)
@@ -1939,30 +1950,30 @@ impl ParentParser {
                     Ok(ParentLineKind::NestedEnd(Box::new(block)))
                 }
                 _ => {
-                    lines.push(line.to_string());
+                    lines.push(input.raw.to_string());
                     Ok(ParentLineKind::Nest)
                 }
             },
-            Self::Break(BreakVariant::Page) => match LineKind::parse(line) {
+            Self::Break(BreakVariant::Page) => match input.kind {
                 LineKind::Empty => {
                     *self = Self::Line;
                     Ok(ParentLineKind::NestedEnd(Box::new(Block::new_page_break())))
                 }
-                _ => {
+                line_kind => {
                     *self = Self::Paragraph("<<<".to_string());
-                    Ok(ParentLineKind::Reprocess)
+                    Ok(ParentLineKind::Reprocess(line_kind))
                 }
             },
-            Self::Break(BreakVariant::Thematic) => match LineKind::parse(line) {
+            Self::Break(BreakVariant::Thematic) => match input.kind {
                 LineKind::Empty => {
                     *self = Self::Line;
                     Ok(ParentLineKind::NestedEnd(Box::new(
                         Block::new_thematic_break(),
                     )))
                 }
-                _ => {
+                line_kind => {
                     *self = Self::Paragraph("'''".to_string());
-                    Ok(ParentLineKind::Reprocess)
+                    Ok(ParentLineKind::Reprocess(line_kind))
                 }
             },
             _ => todo!("parse_line: ParentParser::{:?}", self),
@@ -2034,8 +2045,8 @@ pub(crate) enum ParentLineKind {
     Delimiter(String),
     Nest,
     NestedEnd(Box<Block>),
-    EndWithNesting(Box<Block>),
-    Reprocess,
+    EndWithNesting(Box<Block>, LineKind),
+    Reprocess(LineKind),
 }
 
 #[derive(Debug, Default)]
@@ -2057,9 +2068,9 @@ pub(crate) enum ListParser {
     DelimitedLeaf(LeafVariant, String, Vec<String>),
 }
 impl ListParser {
-    fn parse_line(&mut self, line: &str, empty_count: usize) -> Result<ListLineKind, String> {
+    fn parse_line(&mut self, input: LineInput, empty_count: usize) -> Result<ListLineKind, String> {
         match self {
-            Self::Principal => match LineKind::parse(line) {
+            Self::Principal => match input.kind {
                 LineKind::Empty => {
                     *self = Self::Line;
                     Ok(ListLineKind::Skip)
@@ -2125,11 +2136,11 @@ impl ListParser {
                     Ok(ListLineKind::OffsetCalloutMarker(offset, principal))
                 }
                 LineKind::Unknown if empty_count == 0 => {
-                    Ok(ListLineKind::Principal(line.to_string()))
+                    Ok(ListLineKind::Principal(input.raw.to_string()))
                 }
-                _ => Ok(ListLineKind::End),
+                line_kind => Ok(ListLineKind::End(line_kind)),
             },
-            Self::Line => match LineKind::parse(line) {
+            Self::Line => match input.kind {
                 // TODO: Separating Lists, Compound List Items and list continuation
                 LineKind::Empty => Ok(ListLineKind::Skip),
                 LineKind::InterruptingLine => Ok(ListLineKind::InterruptingEnd(empty_count - 1)),
@@ -2192,9 +2203,9 @@ impl ListParser {
                     );
                     Ok(ListLineKind::OffsetCalloutMarker(offset, principal))
                 }
-                _ => Ok(ListLineKind::End),
+                line_kind => Ok(ListLineKind::End(line_kind)),
             },
-            Self::ListContinuation => match LineKind::parse(line) {
+            Self::ListContinuation => match input.kind {
                 LineKind::ExampleDelimiter(delimiter) => {
                     *self = Self::Delimited(
                         Default::default(),
@@ -2256,20 +2267,20 @@ impl ListParser {
                     Ok(ListLineKind::Delimiter(delimiter))
                 }
                 LineKind::Unknown => {
-                    *self = Self::ContinuedParagraph(line.to_string());
+                    *self = Self::ContinuedParagraph(input.raw.to_string());
                     Ok(ListLineKind::Skip)
                 }
                 k => todo!("parse_line: ListParser::{:?}: LineKind::{:?}", self, k),
             },
-            Self::ContinuedParagraph(paragraph) => match LineKind::parse(line) {
+            Self::ContinuedParagraph(paragraph) => match input.kind {
                 LineKind::Unknown => {
-                    paragraph.push_str(line);
+                    paragraph.push_str(input.raw);
                     Ok(ListLineKind::Skip)
                 }
-                _ => Ok(ListLineKind::End),
+                line_kind => Ok(ListLineKind::End(line_kind)),
             },
             Self::Child(parser, variant, items, marker, principal, blocks) => {
-                match parser.parse_line(line, empty_count)? {
+                match parser.parse_line(input, empty_count)? {
                     ListLineKind::InterruptingEnd(count) => {
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
@@ -2355,7 +2366,7 @@ impl ListParser {
                         Ok(ListLineKind::Nest)
                     }
                     ListLineKind::Skip => Ok(ListLineKind::Skip),
-                    ListLineKind::End => {
+                    ListLineKind::End(line_kind) => {
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
                             principal,
@@ -2363,9 +2374,9 @@ impl ListParser {
                         ));
                         let list = variant.to_list(marker.to_string(), items.to_vec())?;
                         *self = Self::Line;
-                        Ok(ListLineKind::EndWithNesting(list))
+                        Ok(ListLineKind::EndWithNesting(list, line_kind))
                     }
-                    ListLineKind::EndWithNesting(child) => {
+                    ListLineKind::EndWithNesting(child, line_kind) => {
                         blocks.push(child);
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
@@ -2374,7 +2385,7 @@ impl ListParser {
                         ));
                         let list = variant.to_list(marker.to_string(), items.to_vec())?;
                         *self = Self::Line;
-                        Ok(ListLineKind::EndWithNesting(list))
+                        Ok(ListLineKind::EndWithNesting(list, line_kind))
                     }
                     k => todo!("parse_line: ListParser::{:?}: ListLineKind::{:?}", self, k),
                 }
@@ -2433,8 +2444,8 @@ pub(crate) enum ListLineKind {
     Delimiter(String),
     Nest,
     NestedEnd(Block),
-    End,
-    EndWithNesting(Block),
+    End(LineKind),
+    EndWithNesting(Block, LineKind),
 }
 
 #[derive(Debug, Default)]
@@ -2456,9 +2467,13 @@ pub(crate) enum DlistParser {
     DelimitedLeaf(LeafVariant, String, Vec<String>),
 }
 impl DlistParser {
-    fn parse_line(&mut self, line: &str, empty_count: usize) -> Result<DlistLineKind, String> {
+    fn parse_line(
+        &mut self,
+        input: LineInput,
+        empty_count: usize,
+    ) -> Result<DlistLineKind, String> {
         match self {
-            Self::Principal => match LineKind::parse(line) {
+            Self::Principal => match input.kind {
                 LineKind::Empty => {
                     *self = Self::Line;
                     Ok(DlistLineKind::Skip)
@@ -2483,11 +2498,11 @@ impl DlistParser {
                     Ok(DlistLineKind::Marker(marker, term, principal))
                 }
                 LineKind::Unknown if empty_count == 0 => {
-                    Ok(DlistLineKind::Principal(line.to_string()))
+                    Ok(DlistLineKind::Principal(input.raw.to_string()))
                 }
                 k => todo!("parse_line: DlistParser::{:?}: LineKind::{:?}", self, k),
             },
-            Self::Line => match LineKind::parse(line) {
+            Self::Line => match input.kind {
                 // TODO: Separating Lists, Compound List Items and list continuation
                 LineKind::InterruptingLine => Ok(DlistLineKind::InterruptingEnd(empty_count - 1)),
                 LineKind::CommentMarker => todo!(
@@ -2495,9 +2510,9 @@ impl DlistParser {
                 ),
                 k => todo!("parse_line: DlistParser::{:?}: LineKind::{:?}", self, k),
             },
-            Self::ListContinuation => match LineKind::parse(line) {
+            Self::ListContinuation => match input.kind {
                 LineKind::Unknown => {
-                    *self = Self::ContinuedParagraph(line.to_string());
+                    *self = Self::ContinuedParagraph(input.raw.to_string());
                     Ok(DlistLineKind::Nest)
                 }
                 LineKind::ExampleDelimiter(delimiter) => {
@@ -2562,15 +2577,15 @@ impl DlistParser {
                 }
                 k => todo!("parse_line: DlistParser::{:?}: LineKind::{:?}", self, k),
             },
-            Self::ContinuedParagraph(paragraph) => match LineKind::parse(line) {
+            Self::ContinuedParagraph(paragraph) => match input.kind {
                 LineKind::Unknown => {
-                    paragraph.push_str(line);
+                    paragraph.push_str(input.raw);
                     Ok(DlistLineKind::Skip)
                 }
                 k => todo!("parse_line: DlistParser::{:?}: LineKind::{:?}", self, k),
             },
             Self::Child(parser, items, marker, terms, principal, blocks) => {
-                match parser.parse_line(line, empty_count)? {
+                match parser.parse_line(input, empty_count)? {
                     DlistLineKind::InterruptingEnd(count) => {
                         items.push(DlistItem::new_with_blocks(
                             marker.to_string(),
@@ -2797,16 +2812,25 @@ mod tests {
         #[test]
         fn line_prase_line_empty() {
             let mut p = HeaderParser::Line;
-            assert_matches!(p.parse_line(""), Ok(HeaderLineKind::End));
+            let raw = "";
+            assert_matches!(
+                p.parse_line(LineInput {
+                    raw,
+                    kind: LineKind::parse(raw),
+                    number: 1
+                }),
+                Ok(HeaderLineKind::End)
+            );
             assert_matches!(p, HeaderParser::Line);
         }
 
         #[test]
         fn line_prase_line_title() {
             let mut p = HeaderParser::Line;
+            let raw = "= The Intrepid Chronicles";
             assert_matches!(
-                p.parse_line("= The Intrepid Chronicles"),
-                Ok(HeaderLineKind::Title(t)) if t == "The Intrepid Chronicles"
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 1 }),
+                Ok(HeaderLineKind::Title(t1, LineKind::HeadingMarker { level: 0, title: t2 })) if t1 == "The Intrepid Chronicles" && t1 == t2
             );
             assert_matches!(p, HeaderParser::AuthorLine);
         }
@@ -2814,8 +2838,9 @@ mod tests {
         #[test]
         fn line_prase_line_attribute() {
             let mut p = HeaderParser::Line;
+            let raw = ":name-of-an-attribute: value of the attribute";
             assert_matches!(
-                p.parse_line(":name-of-an-attribute: value of the attribute"),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 1 }),
                 Ok(HeaderLineKind::Attribute(n, v))
                     if n == "name-of-an-attribute"
                     && v == "value of the attribute"
@@ -2826,8 +2851,9 @@ mod tests {
         #[test]
         fn line_prase_line_preferred_unset_attribute() {
             let mut p = HeaderParser::Line;
+            let raw = ":!name:";
             assert_matches!(
-                p.parse_line(":!name:"),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 1 }),
                 Ok(HeaderLineKind::UnsetAttribute(n)) if n == "name"
             );
             assert_matches!(p, HeaderParser::Line);
@@ -2836,8 +2862,9 @@ mod tests {
         #[test]
         fn line_prase_line_unset_attribute() {
             let mut p = HeaderParser::Line;
+            let raw = ":name!:";
             assert_matches!(
-                p.parse_line(":name!:"),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 1 }),
                 Ok(HeaderLineKind::UnsetAttribute(n)) if n == "name"
             );
             assert_matches!(p, HeaderParser::Line);
@@ -2846,8 +2873,9 @@ mod tests {
         #[test]
         fn line_prase_line_clear_attribute() {
             let mut p = HeaderParser::Line;
+            let raw = ":!name!:";
             assert_matches!(
-                p.parse_line(":!name!:"),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 1 }),
                 Ok(HeaderLineKind::ClearAttribute(n)) if n == "name"
             );
             assert_matches!(p, HeaderParser::Line);
@@ -2856,8 +2884,9 @@ mod tests {
         #[test]
         fn line_prase_line_boolean_attribute() {
             let mut p = HeaderParser::Line;
+            let raw = ":name-of-an-attribute:";
             assert_matches!(
-                p.parse_line(":name-of-an-attribute:"),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 1 }),
                 Ok(HeaderLineKind::Attribute(n, v))
                     if n == "name-of-an-attribute"
                     && v.is_empty()
@@ -2868,8 +2897,13 @@ mod tests {
         #[test]
         fn line_prase_line_wrap_attribute() {
             let mut p = HeaderParser::Line;
+            let raw = ":description: If you have a very long line of text \\";
             assert_matches!(
-                p.parse_line(":description: If you have a very long line of text \\"),
+                p.parse_line(LineInput {
+                    raw,
+                    kind: LineKind::parse(raw),
+                    number: 1
+                }),
                 Ok(HeaderLineKind::Wrap)
             );
             assert_matches!(
@@ -2883,8 +2917,13 @@ mod tests {
         #[test]
         fn line_prase_line_wrap_return_attribute() {
             let mut p = HeaderParser::Line;
+            let raw = ":description: Write your docs in text, + \\";
             assert_matches!(
-                p.parse_line(":description: Write your docs in text, + \\"),
+                p.parse_line(LineInput {
+                    raw,
+                    kind: LineKind::parse(raw),
+                    number: 1
+                }),
                 Ok(HeaderLineKind::Wrap)
             );
             assert_matches!(
@@ -2898,15 +2937,24 @@ mod tests {
         #[test]
         fn author_line_prase_line_empty() {
             let mut p = HeaderParser::AuthorLine;
-            assert_matches!(p.parse_line(""), Ok(HeaderLineKind::End));
+            let raw = "";
+            assert_matches!(
+                p.parse_line(LineInput {
+                    raw,
+                    kind: LineKind::parse(raw),
+                    number: 2
+                }),
+                Ok(HeaderLineKind::End)
+            );
             assert_matches!(p, HeaderParser::Line);
         }
 
         #[test]
         fn author_line_prase_line_an_author() {
             let mut p = HeaderParser::AuthorLine;
+            let raw = "Kismet R. Lee <kismet@asciidoctor.org>";
             assert_matches!(
-                p.parse_line("Kismet R. Lee <kismet@asciidoctor.org>"),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 2 }),
                 Ok(HeaderLineKind::Authors(a))
                     if matches!(a.as_slice(), [Author { fullname, email: Some(email) }]
                         if fullname == "Kismet R. Lee"
@@ -2918,8 +2966,9 @@ mod tests {
         #[test]
         fn author_line_prase_line_multiple_authors() {
             let mut p = HeaderParser::AuthorLine;
+            let raw = "Kismet R. Lee <kismet@asciidoctor.org>; B. Steppenwolf; Pax Draeke <pax@asciidoctor.org>";
             assert_matches!(
-                p.parse_line("Kismet R. Lee <kismet@asciidoctor.org>; B. Steppenwolf; Pax Draeke <pax@asciidoctor.org>"),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 2 }),
                 Ok(HeaderLineKind::Authors(a))
                     if matches!(
                         a.as_slice(),
@@ -2938,8 +2987,9 @@ mod tests {
         #[test]
         fn author_line_prase_line_attribute() {
             let mut p = HeaderParser::AuthorLine;
+            let raw = ":name-of-an-attribute: value of the attribute";
             assert_matches!(
-                p.parse_line(":name-of-an-attribute: value of the attribute"),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 2 }),
                 Ok(HeaderLineKind::Attribute(n, v))
                     if n == "name-of-an-attribute"
                     && v == "value of the attribute"
@@ -2950,8 +3000,9 @@ mod tests {
         #[test]
         fn author_line_prase_line_preferred_unset_attribute() {
             let mut p = HeaderParser::AuthorLine;
+            let raw = ":!name:";
             assert_matches!(
-                p.parse_line(":!name:"),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 2 }),
                 Ok(HeaderLineKind::UnsetAttribute(n)) if n == "name"
             );
             assert_matches!(p, HeaderParser::Line);
@@ -2960,8 +3011,9 @@ mod tests {
         #[test]
         fn author_line_prase_line_unset_attribute() {
             let mut p = HeaderParser::AuthorLine;
+            let raw = ":name!:";
             assert_matches!(
-                p.parse_line(":name!:"),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 2 }),
                 Ok(HeaderLineKind::UnsetAttribute(n)) if n == "name"
             );
             assert_matches!(p, HeaderParser::Line);
@@ -2970,8 +3022,9 @@ mod tests {
         #[test]
         fn author_line_prase_line_clear_attribute() {
             let mut p = HeaderParser::AuthorLine;
+            let raw = ":!name!:";
             assert_matches!(
-                p.parse_line(":!name!:"),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 2 }),
                 Ok(HeaderLineKind::ClearAttribute(n)) if n == "name"
             );
             assert_matches!(p, HeaderParser::Line);
@@ -2980,8 +3033,9 @@ mod tests {
         #[test]
         fn author_line_prase_line_boolean_attribute() {
             let mut p = HeaderParser::AuthorLine;
+            let raw = ":name-of-an-attribute:";
             assert_matches!(
-                p.parse_line(":name-of-an-attribute:"),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 2 }),
                 Ok(HeaderLineKind::Attribute(n, v))
                     if n == "name-of-an-attribute"
                     && v.is_empty()
@@ -2992,8 +3046,13 @@ mod tests {
         #[test]
         fn author_line_prase_line_wrap_attribute() {
             let mut p = HeaderParser::AuthorLine;
+            let raw = ":description: If you have a very long line of text \\";
             assert_matches!(
-                p.parse_line(":description: If you have a very long line of text \\"),
+                p.parse_line(LineInput {
+                    raw,
+                    kind: LineKind::parse(raw),
+                    number: 2
+                }),
                 Ok(HeaderLineKind::Wrap)
             );
             assert_matches!(
@@ -3007,8 +3066,13 @@ mod tests {
         #[test]
         fn author_line_prase_line_wrap_return_attribute() {
             let mut p = HeaderParser::AuthorLine;
+            let raw = ":description: Write your docs in text, + \\";
             assert_matches!(
-                p.parse_line(":description: Write your docs in text, + \\"),
+                p.parse_line(LineInput {
+                    raw,
+                    kind: LineKind::parse(raw),
+                    number: 2
+                }),
                 Ok(HeaderLineKind::Wrap)
             );
             assert_matches!(
@@ -3022,15 +3086,24 @@ mod tests {
         #[test]
         fn revision_line_prase_line_empty() {
             let mut p = HeaderParser::RevisionLine;
-            assert_matches!(p.parse_line(""), Ok(HeaderLineKind::End));
+            let raw = "";
+            assert_matches!(
+                p.parse_line(LineInput {
+                    raw,
+                    kind: LineKind::parse(raw),
+                    number: 3
+                }),
+                Ok(HeaderLineKind::End)
+            );
             assert_matches!(p, HeaderParser::Line);
         }
 
         #[test]
         fn revision_line_prase_line_revision() {
             let mut p = HeaderParser::RevisionLine;
+            let raw = "2.9, October 31, 2021: Fall incarnation";
             assert_matches!(
-                p.parse_line("2.9, October 31, 2021: Fall incarnation"),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 3 }),
                 Ok(HeaderLineKind::Revision(n, Some(d), Some(r)))
                     if n == "2.9"
                     && d == "October 31, 2021"
@@ -3042,8 +3115,9 @@ mod tests {
         #[test]
         fn revision_line_prase_line_revision_number_only() {
             let mut p = HeaderParser::RevisionLine;
+            let raw = "v7.5";
             assert_matches!(
-                p.parse_line("v7.5"),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 3 }),
                 Ok(HeaderLineKind::Revision(n, None, None)) if n == "7.5"
             );
             assert_matches!(p, HeaderParser::Line);
@@ -3052,8 +3126,9 @@ mod tests {
         #[test]
         fn revision_line_prase_line_revision_number_and_date() {
             let mut p = HeaderParser::RevisionLine;
+            let raw = "7.5, 1-29-2020";
             assert_matches!(
-                p.parse_line("7.5, 1-29-2020"),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 3 }),
                 Ok(HeaderLineKind::Revision(n, Some(d), None))
                     if n == "7.5"
                     && d == "1-29-2020"
@@ -3064,8 +3139,9 @@ mod tests {
         #[test]
         fn revision_line_prase_line_revision_number_and_remark() {
             let mut p = HeaderParser::RevisionLine;
+            let raw = "7.5: A new analysis";
             assert_matches!(
-                p.parse_line("7.5: A new analysis"),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 3 }),
                 Ok(HeaderLineKind::Revision(n, None, Some(r)))
                     if n == "7.5"
                     && r == "A new analysis"
@@ -3076,8 +3152,9 @@ mod tests {
         #[test]
         fn revision_line_prase_line_revision_trim_prefix_characters() {
             let mut p = HeaderParser::RevisionLine;
+            let raw = "LPR55, {docdate}: A Special ⚄ Edition";
             assert_matches!(
-                p.parse_line("LPR55, {docdate}: A Special ⚄ Edition"),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 3 }),
                 Ok(HeaderLineKind::Revision(n, Some(d), Some(r)))
                     if n == "55"
                     && d == "{docdate}"
@@ -3089,8 +3166,9 @@ mod tests {
         #[test]
         fn revision_line_prase_line_attribute() {
             let mut p = HeaderParser::RevisionLine;
+            let raw = ":name-of-an-attribute: value of the attribute";
             assert_matches!(
-                p.parse_line(":name-of-an-attribute: value of the attribute"),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 3 }),
                 Ok(HeaderLineKind::Attribute(n, v))
                     if n == "name-of-an-attribute"
                     && v == "value of the attribute"
@@ -3101,8 +3179,9 @@ mod tests {
         #[test]
         fn revision_line_prase_line_preferred_unset_attribute() {
             let mut p = HeaderParser::RevisionLine;
+            let raw = ":!name:";
             assert_matches!(
-                p.parse_line(":!name:"),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 3 }),
                 Ok(HeaderLineKind::UnsetAttribute(n)) if n == "name"
             );
             assert_matches!(p, HeaderParser::Line);
@@ -3111,8 +3190,9 @@ mod tests {
         #[test]
         fn revision_line_prase_line_unset_attribute() {
             let mut p = HeaderParser::RevisionLine;
+            let raw = ":name!:";
             assert_matches!(
-                p.parse_line(":name!:"),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 3 }),
                 Ok(HeaderLineKind::UnsetAttribute(n)) if n == "name"
             );
             assert_matches!(p, HeaderParser::Line);
@@ -3121,8 +3201,9 @@ mod tests {
         #[test]
         fn revision_line_prase_line_clear_attribute() {
             let mut p = HeaderParser::RevisionLine;
+            let raw = ":!name!:";
             assert_matches!(
-                p.parse_line(":!name!:"),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 3 }),
                 Ok(HeaderLineKind::ClearAttribute(n)) if n == "name"
             );
             assert_matches!(p, HeaderParser::Line);
@@ -3131,8 +3212,9 @@ mod tests {
         #[test]
         fn revision_line_prase_line_boolean_attribute() {
             let mut p = HeaderParser::RevisionLine;
+            let raw = ":name-of-an-attribute:";
             assert_matches!(
-                p.parse_line(":name-of-an-attribute:"),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 3 }),
                 Ok(HeaderLineKind::Attribute(n, v))
                     if n == "name-of-an-attribute"
                     && v.is_empty()
@@ -3143,8 +3225,13 @@ mod tests {
         #[test]
         fn revision_line_prase_line_wrap_attribute() {
             let mut p = HeaderParser::RevisionLine;
+            let raw = ":description: If you have a very long line of text \\";
             assert_matches!(
-                p.parse_line(":description: If you have a very long line of text \\"),
+                p.parse_line(LineInput {
+                    raw,
+                    kind: LineKind::parse(raw),
+                    number: 3
+                }),
                 Ok(HeaderLineKind::Wrap)
             );
             assert_matches!(
@@ -3158,8 +3245,13 @@ mod tests {
         #[test]
         fn revision_line_prase_line_wrap_return_attribute() {
             let mut p = HeaderParser::RevisionLine;
+            let raw = ":description: Write your docs in text, + \\";
             assert_matches!(
-                p.parse_line(":description: Write your docs in text, + \\"),
+                p.parse_line(LineInput {
+                    raw,
+                    kind: LineKind::parse(raw),
+                    number: 3
+                }),
                 Ok(HeaderLineKind::Wrap)
             );
             assert_matches!(
@@ -3173,8 +3265,9 @@ mod tests {
         #[test]
         fn wrapped_prase_line_attribute() {
             let mut p = HeaderParser::Wrapped("description".to_string(), "If you have a very long line of text that you need to substitute regularly in a document, you may find it easier to split the value neatly in the header ".to_string());
+            let raw = "so it remains readable to folks looking at the AsciiDoc source.";
             assert_matches!(
-                p.parse_line("so it remains readable to folks looking at the AsciiDoc source."),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 2 }),
                 Ok(HeaderLineKind::Attribute(n, v))
                     if n == "description"
                     && v == "If you have a very long line of text that you need to substitute regularly in a document, you may find it easier to split the value neatly in the header so it remains readable to folks looking at the AsciiDoc source."
@@ -3188,8 +3281,13 @@ mod tests {
                 "description".to_string(),
                 "If you have a very long line of text ".to_string(),
             );
+            let raw = "that you need to substitute regularly in a document, \\";
             assert_matches!(
-                p.parse_line("that you need to substitute regularly in a document, \\"),
+                p.parse_line(LineInput {
+                    raw,
+                    kind: LineKind::parse(raw),
+                    number: 2
+                }),
                 Ok(HeaderLineKind::Wrap)
             );
             assert_matches!(
@@ -3206,8 +3304,13 @@ mod tests {
                 "description".to_string(),
                 "Write your docs in text,\n".to_string(),
             );
+            let raw = "AsciiDoc makes it easy, + \\";
             assert_matches!(
-                p.parse_line("AsciiDoc makes it easy, + \\"),
+                p.parse_line(LineInput {
+                    raw,
+                    kind: LineKind::parse(raw),
+                    number: 2
+                }),
                 Ok(HeaderLineKind::Wrap)
             );
             assert_matches!(
@@ -3226,14 +3329,38 @@ mod tests {
         #[test]
         fn line_prase_line_empty() {
             let mut p = SectionParser::Line;
-            assert_matches!(p.parse_line("", 0, 0), Ok(SectionLineKind::Skip));
+            let raw = "";
+            assert_matches!(
+                p.parse_line(
+                    LineInput {
+                        raw,
+                        kind: LineKind::parse(raw),
+                        number: 1
+                    },
+                    0,
+                    0
+                ),
+                Ok(SectionLineKind::Skip)
+            );
             assert_matches!(p, SectionParser::Line);
         }
 
         #[test]
         fn line_parse_line_attribute_line_caution() {
             let mut p = SectionParser::Line;
-            assert_matches!(p.parse_line("[CAUTION]", 0, 0), Ok(SectionLineKind::Nest));
+            let raw = "[CAUTION]";
+            assert_matches!(
+                p.parse_line(
+                    LineInput {
+                        raw,
+                        kind: LineKind::parse(raw),
+                        number: 1
+                    },
+                    0,
+                    0
+                ),
+                Ok(SectionLineKind::Nest)
+            );
             assert_matches!(
                 p,
                 SectionParser::MasqueradingParent(ParentVariant::Caution, positional, named, raw)
@@ -3246,202 +3373,394 @@ mod tests {
         #[test]
         fn line_parse_line_attribute_line_important() {
             let mut p = SectionParser::Line;
-            assert_matches!(p.parse_line("[IMPORTANT]", 0, 0), Ok(SectionLineKind::Nest));
+            let raw = "[IMPORTANT]";
+            assert_matches!(
+                p.parse_line(
+                    LineInput {
+                        raw,
+                        kind: LineKind::parse(raw),
+                        number: 1
+                    },
+                    0,
+                    0
+                ),
+                Ok(SectionLineKind::Nest)
+            );
             assert_matches!(
                 p,
-                SectionParser::MasqueradingParent(ParentVariant::Important, positional, named, raw)
+                SectionParser::MasqueradingParent(ParentVariant::Important, positional, named, r)
                     if matches!(&*positional, [style] if style == "IMPORTANT")
                     && named == HashMap::new()
-                    && raw == "[IMPORTANT]"
+                    && r == "[IMPORTANT]"
             );
         }
 
         #[test]
         fn line_parse_line_attribute_line_note() {
             let mut p = SectionParser::Line;
-            assert_matches!(p.parse_line("[NOTE]", 0, 0), Ok(SectionLineKind::Nest));
+            let raw = "[NOTE]";
+            assert_matches!(
+                p.parse_line(
+                    LineInput {
+                        raw,
+                        kind: LineKind::parse(raw),
+                        number: 1
+                    },
+                    0,
+                    0
+                ),
+                Ok(SectionLineKind::Nest)
+            );
             assert_matches!(
                 p,
-                SectionParser::MasqueradingParent(ParentVariant::Note, positional, named, raw)
+                SectionParser::MasqueradingParent(ParentVariant::Note, positional, named, r)
                     if matches!(&*positional, [style] if style == "NOTE")
                     && named == HashMap::new()
-                    && raw == "[NOTE]"
+                    && r == "[NOTE]"
             );
         }
 
         #[test]
         fn line_parse_line_attribute_line_tip() {
             let mut p = SectionParser::Line;
-            assert_matches!(p.parse_line("[TIP]", 0, 0), Ok(SectionLineKind::Nest));
+            let raw = "[TIP]";
+            assert_matches!(
+                p.parse_line(
+                    LineInput {
+                        raw,
+                        kind: LineKind::parse(raw),
+                        number: 1
+                    },
+                    0,
+                    0
+                ),
+                Ok(SectionLineKind::Nest)
+            );
             assert_matches!(
                 p,
-                SectionParser::MasqueradingParent(ParentVariant::Tip, positional, named, raw)
+                SectionParser::MasqueradingParent(ParentVariant::Tip, positional, named, r)
                     if matches!(&*positional, [style] if style == "TIP")
                     && named == HashMap::new()
-                    && raw == "[TIP]"
+                    && r == "[TIP]"
             );
         }
 
         #[test]
         fn line_parse_line_attribute_line_warning() {
             let mut p = SectionParser::Line;
-            assert_matches!(p.parse_line("[WARNING]", 0, 0), Ok(SectionLineKind::Nest));
+            let raw = "[WARNING]";
+            assert_matches!(
+                p.parse_line(
+                    LineInput {
+                        raw,
+                        kind: LineKind::parse(raw),
+                        number: 1
+                    },
+                    0,
+                    0
+                ),
+                Ok(SectionLineKind::Nest)
+            );
             assert_matches!(
                 p,
-                SectionParser::MasqueradingParent(ParentVariant::Warning, positional, named, raw)
+                SectionParser::MasqueradingParent(ParentVariant::Warning, positional, named, r)
                     if matches!(&*positional, [style] if style == "WARNING")
                     && named == HashMap::new()
-                    && raw == "[WARNING]"
+                    && r == "[WARNING]"
             );
         }
 
         #[test]
         fn line_parse_line_attribute_line_example() {
             let mut p = SectionParser::Line;
-            assert_matches!(p.parse_line("[example]", 0, 0), Ok(SectionLineKind::Nest));
+            let raw = "[example]";
+            assert_matches!(
+                p.parse_line(
+                    LineInput {
+                        raw,
+                        kind: LineKind::parse(raw),
+                        number: 1
+                    },
+                    0,
+                    0
+                ),
+                Ok(SectionLineKind::Nest)
+            );
             assert_matches!(
                 p,
-                SectionParser::MasqueradingParent(ParentVariant::Example, positional, named, raw)
+                SectionParser::MasqueradingParent(ParentVariant::Example, positional, named, r)
                     if matches!(&*positional, [style] if style == "example")
                     && named == HashMap::new()
-                    && raw == "[example]"
+                    && r == "[example]"
             );
         }
 
         #[test]
         fn line_parse_line_attribute_line_sidebar() {
             let mut p = SectionParser::Line;
-            assert_matches!(p.parse_line("[sidebar]", 0, 0), Ok(SectionLineKind::Nest));
+            let raw = "[sidebar]";
+            assert_matches!(
+                p.parse_line(
+                    LineInput {
+                        raw,
+                        kind: LineKind::parse(raw),
+                        number: 1
+                    },
+                    0,
+                    0
+                ),
+                Ok(SectionLineKind::Nest)
+            );
             assert_matches!(
                 p,
-                SectionParser::MasqueradingParent(ParentVariant::Sidebar, positional, named, raw)
+                SectionParser::MasqueradingParent(ParentVariant::Sidebar, positional, named, r)
                     if matches!(&*positional, [style] if style == "sidebar")
                     && named == HashMap::new()
-                    && raw == "[sidebar]"
+                    && r == "[sidebar]"
             );
         }
 
         #[test]
         fn line_parse_line_attribute_line_quote() {
             let mut p = SectionParser::Line;
-            assert_matches!(p.parse_line("[quote]", 0, 0), Ok(SectionLineKind::Nest));
+            let raw = "[quote]";
+            assert_matches!(
+                p.parse_line(
+                    LineInput {
+                        raw,
+                        kind: LineKind::parse(raw),
+                        number: 1
+                    },
+                    0,
+                    0
+                ),
+                Ok(SectionLineKind::Nest)
+            );
             assert_matches!(
                 p,
-                SectionParser::MasqueradingParent(ParentVariant::Quote, positional, named, raw)
+                SectionParser::MasqueradingParent(ParentVariant::Quote, positional, named, r)
                     if matches!(&*positional, [style] if style == "quote")
                     && named == HashMap::new()
-                    && raw == "[quote]"
+                    && r == "[quote]"
             );
         }
 
         #[test]
         fn line_parse_line_attribute_line_open() {
             let mut p = SectionParser::Line;
-            assert_matches!(p.parse_line("[open]", 0, 0), Ok(SectionLineKind::Nest));
+            let raw = "[open]";
+            assert_matches!(
+                p.parse_line(
+                    LineInput {
+                        raw,
+                        kind: LineKind::parse(raw),
+                        number: 1
+                    },
+                    0,
+                    0
+                ),
+                Ok(SectionLineKind::Nest)
+            );
             assert_matches!(
                 p,
-                SectionParser::MasqueradingParent(ParentVariant::Open, positional, named, raw)
+                SectionParser::MasqueradingParent(ParentVariant::Open, positional, named, r)
                     if matches!(&*positional, [style] if style == "open")
                     && named == HashMap::new()
-                    && raw == "[open]"
+                    && r == "[open]"
             );
         }
 
         #[test]
         fn line_parse_line_attribute_line_listing() {
             let mut p = SectionParser::Line;
-            assert_matches!(p.parse_line("[listing]", 0, 0), Ok(SectionLineKind::Nest));
+            let raw = "[listing]";
+            assert_matches!(
+                p.parse_line(
+                    LineInput {
+                        raw,
+                        kind: LineKind::parse(raw),
+                        number: 1
+                    },
+                    0,
+                    0
+                ),
+                Ok(SectionLineKind::Nest)
+            );
             assert_matches!(
                 p,
-                SectionParser::MasqueradingLeaf(LeafVariant::Listing, positional, named, raw)
+                SectionParser::MasqueradingLeaf(LeafVariant::Listing, positional, named, r)
                     if matches!(&*positional, [style] if style == "listing")
                     && named == HashMap::new()
-                    && raw == "[listing]"
+                    && r == "[listing]"
             );
         }
 
         #[test]
         fn line_parse_line_attribute_line_literal() {
             let mut p = SectionParser::Line;
-            assert_matches!(p.parse_line("[literal]", 0, 0), Ok(SectionLineKind::Nest));
+            let raw = "[literal]";
+            assert_matches!(
+                p.parse_line(
+                    LineInput {
+                        raw,
+                        kind: LineKind::parse(raw),
+                        number: 1
+                    },
+                    0,
+                    0
+                ),
+                Ok(SectionLineKind::Nest)
+            );
             assert_matches!(
                 p,
-                SectionParser::MasqueradingLeaf(LeafVariant::Literal, positional, named, raw)
+                SectionParser::MasqueradingLeaf(LeafVariant::Literal, positional, named, r)
                     if matches!(&*positional, [style] if style == "literal")
                     && named == HashMap::new()
-                    && raw == "[literal]"
+                    && r == "[literal]"
             );
         }
 
         #[test]
         fn line_parse_line_attribute_line_source() {
             let mut p = SectionParser::Line;
-            assert_matches!(p.parse_line("[source]", 0, 0), Ok(SectionLineKind::Nest));
+            let raw = "[source]";
+            assert_matches!(
+                p.parse_line(
+                    LineInput {
+                        raw,
+                        kind: LineKind::parse(raw),
+                        number: 1
+                    },
+                    0,
+                    0
+                ),
+                Ok(SectionLineKind::Nest)
+            );
             assert_matches!(
                 p,
-                SectionParser::MasqueradingLeaf(LeafVariant::Source, positional, named, raw)
+                SectionParser::MasqueradingLeaf(LeafVariant::Source, positional, named, r)
                     if matches!(&*positional, [style] if style == "source")
                     && named == HashMap::new()
-                    && raw == "[source]"
+                    && r == "[source]"
             );
         }
 
         #[test]
         fn line_parse_line_attribute_line_pass() {
             let mut p = SectionParser::Line;
-            assert_matches!(p.parse_line("[pass]", 0, 0), Ok(SectionLineKind::Nest));
+            let raw = "[pass]";
+            assert_matches!(
+                p.parse_line(
+                    LineInput {
+                        raw,
+                        kind: LineKind::parse(raw),
+                        number: 1
+                    },
+                    0,
+                    0
+                ),
+                Ok(SectionLineKind::Nest)
+            );
             assert_matches!(
                 p,
-                SectionParser::MasqueradingLeaf(LeafVariant::Passthrough, positional, named, raw)
+                SectionParser::MasqueradingLeaf(LeafVariant::Passthrough, positional, named, r)
                     if matches!(&*positional, [style] if style == "pass")
                     && named == HashMap::new()
-                    && raw == "[pass]"
+                    && r == "[pass]"
             );
         }
 
         #[test]
         fn line_parse_line_attribute_line_stem() {
             let mut p = SectionParser::Line;
-            assert_matches!(p.parse_line("[stem]", 0, 0), Ok(SectionLineKind::Nest));
+            let raw = "[stem]";
+            assert_matches!(
+                p.parse_line(
+                    LineInput {
+                        raw,
+                        kind: LineKind::parse(raw),
+                        number: 1
+                    },
+                    0,
+                    0
+                ),
+                Ok(SectionLineKind::Nest)
+            );
             assert_matches!(
                 p,
-                SectionParser::MasqueradingLeaf(LeafVariant::Stem, positional, named, raw)
+                SectionParser::MasqueradingLeaf(LeafVariant::Stem, positional, named, r)
                     if matches!(&*positional, [style] if style == "stem")
                     && named == HashMap::new()
-                    && raw == "[stem]"
+                    && r == "[stem]"
             );
         }
 
         #[test]
         fn line_parse_line_attribute_line_verse() {
             let mut p = SectionParser::Line;
-            assert_matches!(p.parse_line("[verse]", 0, 0), Ok(SectionLineKind::Nest));
+            let raw = "[verse]";
+            assert_matches!(
+                p.parse_line(
+                    LineInput {
+                        raw,
+                        kind: LineKind::parse(raw),
+                        number: 1
+                    },
+                    0,
+                    0
+                ),
+                Ok(SectionLineKind::Nest)
+            );
             assert_matches!(
                 p,
-                SectionParser::MasqueradingLeaf(LeafVariant::Verse, positional, named, raw)
+                SectionParser::MasqueradingLeaf(LeafVariant::Verse, positional, named, r)
                     if matches!(&*positional, [style] if style == "verse")
                     && named == HashMap::new()
-                    && raw == "[verse]"
+                    && r == "[verse]"
             );
         }
 
         #[test]
         fn line_parse_line_attribute_line_comment() {
             let mut p = SectionParser::Line;
-            assert_matches!(p.parse_line("[comment]", 0, 0), Ok(SectionLineKind::Nest));
+            let raw = "[comment]";
+            assert_matches!(
+                p.parse_line(
+                    LineInput {
+                        raw,
+                        kind: LineKind::parse(raw),
+                        number: 1
+                    },
+                    0,
+                    0
+                ),
+                Ok(SectionLineKind::Nest)
+            );
             assert_matches!(
                 p,
-                SectionParser::MasqueradingComment(positional, named, raw)
+                SectionParser::MasqueradingComment(positional, named, r)
                     if matches!(&*positional, [style] if style == "comment")
                     && named == HashMap::new()
-                    && raw == "[comment]"
+                    && r == "[comment]"
             );
         }
 
         #[test]
         fn line_parse_line_example_delimiter() {
             let mut p = SectionParser::Line;
-            assert_matches!(p.parse_line("=====", 0, 0), Ok(SectionLineKind::Nest));
+            let raw = "=====";
+            assert_matches!(
+                p.parse_line(
+                    LineInput {
+                        raw,
+                        kind: LineKind::parse(raw),
+                        number: 1
+                    },
+                    0,
+                    0
+                ),
+                Ok(SectionLineKind::Nest)
+            );
             assert_matches!(
                 p,
                 SectionParser::Delimited(parser, ParentVariant::Example, delimiter, body)
@@ -3454,7 +3773,19 @@ mod tests {
         #[test]
         fn line_parse_line_sidebar_delimiter() {
             let mut p = SectionParser::Line;
-            assert_matches!(p.parse_line("*****", 0, 0), Ok(SectionLineKind::Nest));
+            let raw = "*****";
+            assert_matches!(
+                p.parse_line(
+                    LineInput {
+                        raw,
+                        kind: LineKind::parse(raw),
+                        number: 1
+                    },
+                    0,
+                    0
+                ),
+                Ok(SectionLineKind::Nest)
+            );
             assert_matches!(
                 p,
                 SectionParser::Delimited(parser, ParentVariant::Sidebar, delimiter, body)
@@ -3467,7 +3798,19 @@ mod tests {
         #[test]
         fn line_parse_line_quote_delimiter() {
             let mut p = SectionParser::Line;
-            assert_matches!(p.parse_line("_____", 0, 0), Ok(SectionLineKind::Nest));
+            let raw = "_____";
+            assert_matches!(
+                p.parse_line(
+                    LineInput {
+                        raw,
+                        kind: LineKind::parse(raw),
+                        number: 1
+                    },
+                    0,
+                    0
+                ),
+                Ok(SectionLineKind::Nest)
+            );
             assert_matches!(
                 p,
                 SectionParser::Delimited(parser, ParentVariant::Quote, delimiter, body)
@@ -3480,7 +3823,19 @@ mod tests {
         #[test]
         fn line_parse_line_open_delimiter() {
             let mut p = SectionParser::Line;
-            assert_matches!(p.parse_line("~~~~~", 0, 0), Ok(SectionLineKind::Nest));
+            let raw = "~~~~~";
+            assert_matches!(
+                p.parse_line(
+                    LineInput {
+                        raw,
+                        kind: LineKind::parse(raw),
+                        number: 1
+                    },
+                    0,
+                    0
+                ),
+                Ok(SectionLineKind::Nest)
+            );
             assert_matches!(
                 p,
                 SectionParser::Delimited(parser, ParentVariant::Open, delimiter, body)
@@ -3493,7 +3848,19 @@ mod tests {
         #[test]
         fn line_parse_line_listing_delimiter() {
             let mut p = SectionParser::Line;
-            assert_matches!(p.parse_line("-----", 0, 0), Ok(SectionLineKind::Nest));
+            let raw = "-----";
+            assert_matches!(
+                p.parse_line(
+                    LineInput {
+                        raw,
+                        kind: LineKind::parse(raw),
+                        number: 1
+                    },
+                    0,
+                    0
+                ),
+                Ok(SectionLineKind::Nest)
+            );
             assert_matches!(
                 p,
                 SectionParser::DelimitedLeaf(LeafVariant::Listing, delimiter, body)
@@ -3505,7 +3872,19 @@ mod tests {
         #[test]
         fn line_parse_line_literal_delimiter() {
             let mut p = SectionParser::Line;
-            assert_matches!(p.parse_line(".....", 0, 0), Ok(SectionLineKind::Nest));
+            let raw = ".....";
+            assert_matches!(
+                p.parse_line(
+                    LineInput {
+                        raw,
+                        kind: LineKind::parse(raw),
+                        number: 1
+                    },
+                    0,
+                    0
+                ),
+                Ok(SectionLineKind::Nest)
+            );
             assert_matches!(
                 p,
                 SectionParser::DelimitedLeaf(LeafVariant::Literal, delimiter, body)
@@ -3517,7 +3896,19 @@ mod tests {
         #[test]
         fn line_parse_line_pass_delimiter() {
             let mut p = SectionParser::Line;
-            assert_matches!(p.parse_line("+++++", 0, 0), Ok(SectionLineKind::Nest));
+            let raw = "+++++";
+            assert_matches!(
+                p.parse_line(
+                    LineInput {
+                        raw,
+                        kind: LineKind::parse(raw),
+                        number: 1
+                    },
+                    0,
+                    0
+                ),
+                Ok(SectionLineKind::Nest)
+            );
             assert_matches!(
                 p,
                 SectionParser::DelimitedLeaf(LeafVariant::Passthrough, delimiter, body)
@@ -3529,8 +3920,9 @@ mod tests {
         #[test]
         fn line_prase_line_block_image_macro() {
             let mut p = SectionParser::Line;
+            let raw = "image::sunset.jpg[]";
             assert_matches!(
-                p.parse_line("image::sunset.jpg[]", 0, 0),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 1 }, 0, 0),
                 Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(b)))
                     if matches!(
                         &*b,
@@ -3544,8 +3936,9 @@ mod tests {
         #[test]
         fn line_prase_line_block_video_macro() {
             let mut p = SectionParser::Line;
+            let raw = "video::video-file.mp4[]";
             assert_matches!(
-                p.parse_line("video::video-file.mp4[]", 0, 0),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 1 }, 0, 0),
                 Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(b)))
                     if matches!(
                         &*b,
@@ -3559,8 +3952,9 @@ mod tests {
         #[test]
         fn line_prase_line_block_audio_macro() {
             let mut p = SectionParser::Line;
+            let raw = "audio::ocean-waves.wav[]";
             assert_matches!(
-                p.parse_line("audio::ocean-waves.wav[]", 0, 0),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 1 }, 0, 0),
                 Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(b)))
                     if matches!(
                         &*b,
@@ -3574,8 +3968,9 @@ mod tests {
         #[test]
         fn line_prase_line_block_table_of_contents_macro() {
             let mut p = SectionParser::Line;
+            let raw = "toc::[]";
             assert_matches!(
-                p.parse_line("toc::[]", 0, 0),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 1 }, 0, 0),
                 Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(b)))
                     if matches!(*b, Block::Macro(BlockMacro::Toc(MacroBody { target: None, .. })))
             );
@@ -3585,28 +3980,76 @@ mod tests {
         #[test]
         fn line_prase_line_page_break() {
             let mut p = SectionParser::Line;
-            assert_matches!(p.parse_line("<<<", 0, 1), Ok(SectionLineKind::Nest));
+            let raw = "<<<";
+            assert_matches!(
+                p.parse_line(
+                    LineInput {
+                        raw,
+                        kind: LineKind::parse(raw),
+                        number: 1
+                    },
+                    0,
+                    1
+                ),
+                Ok(SectionLineKind::Nest)
+            );
             assert_matches!(p, SectionParser::Break(BreakVariant::Page));
         }
 
         #[test]
         fn line_prase_line_page_break_no_empty_line_offset() {
             let mut p = SectionParser::Line;
-            assert_matches!(p.parse_line("<<<", 0, 0), Ok(SectionLineKind::Nest));
+            let raw = "<<<";
+            assert_matches!(
+                p.parse_line(
+                    LineInput {
+                        raw,
+                        kind: LineKind::parse(raw),
+                        number: 1
+                    },
+                    0,
+                    0
+                ),
+                Ok(SectionLineKind::Nest)
+            );
             assert_matches!(p, SectionParser::Paragraph(l) if l == "<<<");
         }
 
         #[test]
         fn line_prase_line_thematic_break() {
             let mut p = SectionParser::Line;
-            assert_matches!(p.parse_line("'''", 0, 1), Ok(SectionLineKind::Nest));
+            let raw = "'''";
+            assert_matches!(
+                p.parse_line(
+                    LineInput {
+                        raw,
+                        kind: LineKind::parse(raw),
+                        number: 1
+                    },
+                    0,
+                    1
+                ),
+                Ok(SectionLineKind::Nest)
+            );
             assert_matches!(p, SectionParser::Break(BreakVariant::Thematic));
         }
 
         #[test]
         fn line_prase_line_thematic_break_no_empty_line_offset() {
             let mut p = SectionParser::Line;
-            assert_matches!(p.parse_line("'''", 0, 0), Ok(SectionLineKind::Nest));
+            let raw = "'''";
+            assert_matches!(
+                p.parse_line(
+                    LineInput {
+                        raw,
+                        kind: LineKind::parse(raw),
+                        number: 1
+                    },
+                    0,
+                    0
+                ),
+                Ok(SectionLineKind::Nest)
+            );
             assert_matches!(p, SectionParser::Paragraph(l) if l == "'''");
         }
 
@@ -3617,7 +4060,19 @@ mod tests {
                 HashMap::from([("id".to_string(), "hello".to_string())]),
                 "[,ruby,linenums,id=\"hello\"]".to_string(),
             );
-            assert_matches!(p.parse_line("----", 0, 0), Ok(SectionLineKind::Nest));
+            let raw = "----";
+            assert_matches!(
+                p.parse_line(
+                    LineInput {
+                        raw,
+                        kind: LineKind::parse(raw),
+                        number: 1
+                    },
+                    0,
+                    0
+                ),
+                Ok(SectionLineKind::Nest)
+            );
             assert_matches!(
                 p,
                 SectionParser::DelimitedLeaf(LeafVariant::Listing, delimiter, body)
@@ -3629,8 +4084,9 @@ mod tests {
         #[test]
         fn break_page_prase_line_empty() {
             let mut p = SectionParser::Break(BreakVariant::Page);
+            let raw = "";
             assert_matches!(
-                p.parse_line("", 0, 0),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 1 }, 0, 0),
                 Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(b)))
                     if matches!(*b, Block::Break(Break::Page(BreakInfo { .. })))
             );
@@ -3640,8 +4096,9 @@ mod tests {
         #[test]
         fn break_thematic_prase_line_empty() {
             let mut p = SectionParser::Break(BreakVariant::Thematic);
+            let raw = "";
             assert_matches!(
-                p.parse_line("", 0, 0),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 1 }, 0, 0),
                 Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(b)))
                     if matches!(*b, Block::Break(Break::Thematic(BreakInfo { .. })))
             );
@@ -3656,15 +4113,27 @@ mod tests {
         #[test]
         fn line_prase_line_empty() {
             let mut p = ParentParser::Line;
-            assert_matches!(p.parse_line("", 0), Ok(ParentLineKind::Skip));
+            let raw = "";
+            assert_matches!(
+                p.parse_line(
+                    LineInput {
+                        raw,
+                        kind: LineKind::parse(raw),
+                        number: 1
+                    },
+                    0
+                ),
+                Ok(ParentLineKind::Skip)
+            );
             assert_matches!(p, ParentParser::Line);
         }
 
         #[test]
         fn line_prase_line_heading() {
             let mut p = ParentParser::Line;
+            let raw = "== Discrete Heading";
             assert_matches!(
-                p.parse_line("== Discrete Heading", 0),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 1 }, 0),
                 Ok(ParentLineKind::NestedEnd(b))
                     if matches!(&*b, Block::Heading(DiscreteHeading {
                         level,
