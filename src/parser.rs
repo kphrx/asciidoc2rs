@@ -835,6 +835,20 @@ impl SectionParser {
                         p,
                     ))))
                 }
+                line_kind @ (LineKind::ExampleDelimiter(_)
+                | LineKind::SidebarDelimiter(_)
+                | LineKind::QuoteDelimiter(_)
+                | LineKind::OpenDelimiter(_)
+                | LineKind::ListingDelimiter(_)
+                | LineKind::LiteralDelimiter(_)
+                | LineKind::PassthroughDelimiter(_)) => {
+                    let p = Block::new_paragraph(l);
+                    *self = Self::Line;
+                    Ok(SectionLineKind::EndWithNesting(
+                        SectionOrBlock::Block(Box::new(p)),
+                        line_kind,
+                    ))
+                }
                 LineKind::InterruptingLine => {
                     let p = Block::new_paragraph(l);
                     *self = Self::Paragraph(input.raw.to_string());
@@ -1802,6 +1816,11 @@ impl ParentParser {
                     let p = Block::new_paragraph(l);
                     *self = Self::Line;
                     Ok(ParentLineKind::EndWithNesting(Box::new(p), line_kind))
+                }
+                LineKind::InterruptingLine => {
+                    let p = Block::new_paragraph(l);
+                    *self = Self::Paragraph(input.raw.to_string());
+                    Ok(ParentLineKind::NestedEnd(Box::new(p)))
                 }
                 _ => {
                     l.push('\n');
