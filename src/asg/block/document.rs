@@ -42,6 +42,7 @@ pub struct DocumentHeader {
 pub struct TitleAndAuthors {
     pub title: Option<Inlines>,
     pub authors: Option<Vec<Author>>,
+    #[cfg_attr(not(feature = "location"), serde(skip_serializing))]
     pub(crate) location: Option<Location>,
 }
 #[skip_serializing_none]

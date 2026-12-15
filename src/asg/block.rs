@@ -51,6 +51,7 @@ pub struct BlockInfo {
     id: Option<String>,
     reftext: Option<Inlines>,
     metadata: Option<BlockMetadata>,
+    #[cfg_attr(not(feature = "location"), serde(skip_serializing))]
     location: Option<Location>,
 }
 
@@ -63,5 +64,6 @@ pub struct BlockMetadata {
     options: Vec<String>,
     #[serde(default)]
     roles: Vec<String>,
+    #[cfg_attr(not(feature = "location"), serde(skip_serializing))]
     location: Option<Location>,
 }

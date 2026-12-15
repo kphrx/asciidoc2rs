@@ -44,6 +44,7 @@ pub enum InlineSpan {
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct SpanBody {
     inlines: Vec<Inline>,
+    #[cfg_attr(not(feature = "location"), serde(skip_serializing))]
     location: Option<Location>,
     form: SpanForm,
 }
@@ -66,6 +67,7 @@ pub enum InlineRef {
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct RefBody {
     inlines: Vec<Inline>,
+    #[cfg_attr(not(feature = "location"), serde(skip_serializing))]
     location: Option<Location>,
     target: String,
 }
@@ -82,6 +84,7 @@ pub enum InlineLiteral {
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct LiteralValue {
     pub value: String,
+    #[cfg_attr(not(feature = "location"), serde(skip_serializing))]
     location: Option<Location>,
 }
 impl LiteralValue {
