@@ -8,6 +8,7 @@ use parser::{HeaderLineKind, HeaderParser, SectionLineKind, SectionParser};
 use std::collections::HashMap;
 use std::error::Error;
 use std::mem;
+use std::num::NonZeroUsize;
 use std::str::FromStr;
 
 #[derive(Debug, Clone, Default)]
@@ -473,7 +474,7 @@ enum LineResult {
 struct LineInput<'input> {
     raw: &'input str,
     kind: LineKind,
-    number: usize,
+    number: NonZeroUsize,
 }
 
 impl<'input> Parser<'input> {
@@ -505,7 +506,7 @@ impl<'input> Parser<'input> {
                 LineInput {
                     raw: line,
                     kind,
-                    number: index + 1,
+                    number: NonZeroUsize::new(index + 1).unwrap(),
                 },
                 empty_count,
             )? {

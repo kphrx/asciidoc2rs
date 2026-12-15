@@ -1,5 +1,5 @@
 use super::{Block, BlockInfo};
-use crate::asg::Inlines;
+use crate::asg::{Inlines, Location};
 use serde::{Deserialize, Serialize};
 use serde_with_macros::skip_serializing_none;
 
@@ -31,8 +31,8 @@ impl LeafBlock {
         Self::Literal(LeafBody::new_delimited_text(delimiter, text))
     }
 
-    fn new_paragraph(text: &str) -> Self {
-        Self::Paragraph(LeafBody::new_text(text))
+    fn new_paragraph(text: &str, loc: Location) -> Self {
+        Self::Paragraph(LeafBody::new_text_with_location(text, loc))
     }
 
     fn new_pass(text: &str) -> Self {
@@ -93,6 +93,20 @@ impl LeafBody {
         }
     }
 
+    fn new_text_with_location(text: &str, loc: Location) -> Self {
+        Self {
+            info: BlockInfo {
+                id: None,
+                reftext: None,
+                metadata: None,
+                location: Some(loc),
+            },
+            title: None,
+            form: None,
+            inlines: Inlines::new_with_text(text),
+        }
+    }
+
     fn new_delimited_text(delimiter: String, text: &str) -> Self {
         Self {
             info: BlockInfo {
@@ -125,8 +139,8 @@ impl Block {
         Self::Leaf(LeafBlock::new_delimited_literal(delimiter, text))
     }
 
-    pub(crate) fn new_paragraph(text: &str) -> Self {
-        Self::Leaf(LeafBlock::new_paragraph(text))
+    pub(crate) fn new_paragraph(text: &str, loc: Location) -> Self {
+        Self::Leaf(LeafBlock::new_paragraph(text, loc))
     }
 
     pub(crate) fn new_pass(text: &str) -> Self {

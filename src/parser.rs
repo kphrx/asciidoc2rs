@@ -1,6 +1,7 @@
 use crate::asg::block::{
     Block, DiscreteHeading, DlistItem, ListItem, NonSectionBlockBody, Section, SectionOrBlock,
 };
+use crate::asg::{Location, LocationBoundary};
 use crate::{LineInput, LineKind};
 use std::collections::HashMap;
 use std::mem;
@@ -264,7 +265,7 @@ pub(crate) enum SectionParser {
     ),
     MasqueradingLeaf(LeafVariant, Box<[String]>, HashMap<String, String>, String),
     MasqueradingComment(Box<[String]>, HashMap<String, String>, String),
-    Paragraph(String),
+    Paragraph(String, Location),
     AttributedParagraph(Box<[String]>, HashMap<String, String>, String),
     MasqueradingParagraph(LeafVariant, Box<[String]>, HashMap<String, String>, String),
     List(
@@ -287,7 +288,7 @@ pub(crate) enum SectionParser {
     DelimitedComment(String),
     Delimited(Box<ParentParser>, ParentVariant, String, Vec<Block>),
     DelimitedLeaf(LeafVariant, String, Vec<String>),
-    Break(BreakVariant),
+    Break(BreakVariant, Location),
 }
 impl SectionParser {
     pub(crate) fn parse_line(
@@ -561,19 +562,29 @@ impl SectionParser {
                 }
                 LineKind::PageBreak => {
                     if empty_count > 0 {
-                        *self = Self::Break(BreakVariant::Page);
+                        *self =
+                            Self::Break(BreakVariant::Page, Location::new(input.number, input.raw));
                         Ok(SectionLineKind::Nest)
                     } else {
-                        *self = Self::Paragraph(input.raw.to_string());
+                        *self = Self::Paragraph(
+                            input.raw.to_string(),
+                            Location::new(input.number, input.raw),
+                        );
                         Ok(SectionLineKind::Nest)
                     }
                 }
                 LineKind::ThematicBreak => {
                     if empty_count > 0 {
-                        *self = Self::Break(BreakVariant::Thematic);
+                        *self = Self::Break(
+                            BreakVariant::Thematic,
+                            Location::new(input.number, input.raw),
+                        );
                         Ok(SectionLineKind::Nest)
                     } else {
-                        *self = Self::Paragraph(input.raw.to_string());
+                        *self = Self::Paragraph(
+                            input.raw.to_string(),
+                            Location::new(input.number, input.raw),
+                        );
                         Ok(SectionLineKind::Nest)
                     }
                 }
@@ -582,11 +593,17 @@ impl SectionParser {
                 | LineKind::BooleanDocumentAttribute(_)
                 | LineKind::DocumentAttribute(_, _) => {
                     eprintln!("WARN: unsupported unset a document attribute in the body");
-                    *self = Self::Paragraph(input.raw.to_string());
+                    *self = Self::Paragraph(
+                        input.raw.to_string(),
+                        Location::new(input.number, input.raw),
+                    );
                     Ok(SectionLineKind::Nest)
                 }
                 LineKind::Unknown | LineKind::InterruptingLine => {
-                    *self = Self::Paragraph(input.raw.to_string());
+                    *self = Self::Paragraph(
+                        input.raw.to_string(),
+                        Location::new(input.number, input.raw),
+                    );
                     Ok(SectionLineKind::Nest)
                 }
             },
@@ -819,9 +836,9 @@ impl SectionParser {
                 }
                 k => todo!("parse_line: SectionParser::{:?}: LineKind::{:?}", self, k),
             },
-            Self::Paragraph(l) => match input.kind {
+            Self::Paragraph(l, loc) => match input.kind {
                 LineKind::Empty => {
-                    let p = Block::new_paragraph(l);
+                    let p = Block::new_paragraph(l, loc.clone());
                     *self = Self::Line;
                     Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(Box::new(
                         p,
@@ -829,7 +846,7 @@ impl SectionParser {
                 }
                 LineKind::CommentMarker => Ok(SectionLineKind::Skip),
                 LineKind::CommentDelimiter(delimiter) => {
-                    let p = Block::new_paragraph(l);
+                    let p = Block::new_paragraph(l, loc.clone());
                     *self = Self::DelimitedComment(delimiter);
                     Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(Box::new(
                         p,
@@ -842,7 +859,7 @@ impl SectionParser {
                 | LineKind::ListingDelimiter(_)
                 | LineKind::LiteralDelimiter(_)
                 | LineKind::PassthroughDelimiter(_)) => {
-                    let p = Block::new_paragraph(l);
+                    let p = Block::new_paragraph(l, loc.clone());
                     *self = Self::Line;
                     Ok(SectionLineKind::EndWithNesting(
                         SectionOrBlock::Block(Box::new(p)),
@@ -850,8 +867,11 @@ impl SectionParser {
                     ))
                 }
                 LineKind::InterruptingLine => {
-                    let p = Block::new_paragraph(l);
-                    *self = Self::Paragraph(input.raw.to_string());
+                    let p = Block::new_paragraph(l, loc.clone());
+                    *self = Self::Paragraph(
+                        input.raw.to_string(),
+                        Location::new(input.number, input.raw),
+                    );
                     Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(Box::new(
                         p,
                     ))))
@@ -859,12 +879,13 @@ impl SectionParser {
                 _ => {
                     l.push('\n');
                     l.push_str(input.raw);
+                    loc.end = LocationBoundary::new(input.number, input.raw.len());
                     Ok(SectionLineKind::Nest)
                 }
             },
             Self::AttributedParagraph(_positional, _named, l) => match input.kind {
                 LineKind::Empty => {
-                    let p = Block::new_paragraph(l);
+                    let p = Block::new_paragraph(l, Location::new(input.number, input.raw));
                     *self = Self::Line;
                     Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(Box::new(
                         p,
@@ -872,7 +893,7 @@ impl SectionParser {
                 }
                 LineKind::CommentMarker => Ok(SectionLineKind::Comment),
                 LineKind::CommentDelimiter(delimiter) => {
-                    let p = Block::new_paragraph(l);
+                    let p = Block::new_paragraph(l, Location::new(input.number, input.raw));
                     *self = Self::DelimitedComment(delimiter);
                     Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(Box::new(
                         p,
@@ -1115,7 +1136,7 @@ impl SectionParser {
                     Ok(SectionLineKind::Nest)
                 }
             },
-            Self::Break(BreakVariant::Page) => match input.kind {
+            Self::Break(BreakVariant::Page, loc) => match input.kind {
                 LineKind::Empty => {
                     *self = Self::Line;
                     Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(Box::new(
@@ -1123,11 +1144,11 @@ impl SectionParser {
                     ))))
                 }
                 line_kind => {
-                    *self = Self::Paragraph("<<<".to_string());
+                    *self = Self::Paragraph("<<<".to_string(), loc.clone());
                     Ok(SectionLineKind::Reprocess(line_kind))
                 }
             },
-            Self::Break(BreakVariant::Thematic) => match input.kind {
+            Self::Break(BreakVariant::Thematic, loc) => match input.kind {
                 LineKind::Empty => {
                     *self = Self::Line;
                     Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(Box::new(
@@ -1135,7 +1156,7 @@ impl SectionParser {
                     ))))
                 }
                 line_kind => {
-                    *self = Self::Paragraph("'''".to_string());
+                    *self = Self::Paragraph("'''".to_string(), loc.clone());
                     Ok(SectionLineKind::Reprocess(line_kind))
                 }
             },
@@ -1154,9 +1175,9 @@ impl SectionParser {
                 ))))
             }
             Self::Line => None,
-            Self::Paragraph(line) => {
-                Some(SectionOrBlock::Block(Box::new(Block::new_paragraph(&line))))
-            }
+            Self::Paragraph(line, loc) => Some(SectionOrBlock::Block(Box::new(
+                Block::new_paragraph(&line, loc),
+            ))),
             Self::List(parser, variant, mut items, marker, principal, mut blocks) => {
                 if let Some(body) = parser.finish() {
                     blocks.push(body);
@@ -1237,7 +1258,7 @@ pub(crate) enum ParentParser {
     ),
     MasqueradingLeaf(LeafVariant, Box<[String]>, HashMap<String, String>, String),
     MasqueradingComment(Box<[String]>, HashMap<String, String>, String),
-    Paragraph(String),
+    Paragraph(String, Location),
     AttributedParagraph(Box<[String]>, HashMap<String, String>, String),
     MasqueradingParagraph(LeafVariant, Box<[String]>, HashMap<String, String>, String),
     List(
@@ -1259,7 +1280,7 @@ pub(crate) enum ParentParser {
     DelimitedComment(String),
     Delimited(Box<ParentParser>, ParentVariant, String, Vec<Block>),
     DelimitedLeaf(LeafVariant, String, Vec<String>),
-    Break(BreakVariant),
+    Break(BreakVariant, Location),
 }
 impl ParentParser {
     fn parse_line(
@@ -1529,19 +1550,29 @@ impl ParentParser {
                 }
                 LineKind::PageBreak => {
                     if empty_count > 0 {
-                        *self = Self::Break(BreakVariant::Page);
+                        *self =
+                            Self::Break(BreakVariant::Page, Location::new(input.number, input.raw));
                         Ok(ParentLineKind::Nest)
                     } else {
-                        *self = Self::Paragraph(input.raw.to_string());
+                        *self = Self::Paragraph(
+                            input.raw.to_string(),
+                            Location::new(input.number, input.raw),
+                        );
                         Ok(ParentLineKind::Nest)
                     }
                 }
                 LineKind::ThematicBreak => {
                     if empty_count > 0 {
-                        *self = Self::Break(BreakVariant::Thematic);
+                        *self = Self::Break(
+                            BreakVariant::Thematic,
+                            Location::new(input.number, input.raw),
+                        );
                         Ok(ParentLineKind::Nest)
                     } else {
-                        *self = Self::Paragraph(input.raw.to_string());
+                        *self = Self::Paragraph(
+                            input.raw.to_string(),
+                            Location::new(input.number, input.raw),
+                        );
                         Ok(ParentLineKind::Nest)
                     }
                 }
@@ -1550,11 +1581,17 @@ impl ParentParser {
                 | LineKind::BooleanDocumentAttribute(_)
                 | LineKind::DocumentAttribute(_, _) => {
                     eprintln!("WARN: unsupported unset a document attribute in the body");
-                    *self = Self::Paragraph(input.raw.to_string());
+                    *self = Self::Paragraph(
+                        input.raw.to_string(),
+                        Location::new(input.number, input.raw),
+                    );
                     Ok(ParentLineKind::Nest)
                 }
                 LineKind::Unknown => {
-                    *self = Self::Paragraph(input.raw.to_string());
+                    *self = Self::Paragraph(
+                        input.raw.to_string(),
+                        Location::new(input.number, input.raw),
+                    );
                     Ok(ParentLineKind::Nest)
                 }
                 k => todo!("parse_line: ParentParser::{:?}: LineKind::{:?}", self, k),
@@ -1794,15 +1831,15 @@ impl ParentParser {
                 }
                 k => todo!("parse_line: ParentParser::{:?}: LineKind::{:?}", self, k),
             },
-            Self::Paragraph(l) => match input.kind {
+            Self::Paragraph(l, loc) => match input.kind {
                 LineKind::Empty => {
-                    let p = Block::new_paragraph(l);
+                    let p = Block::new_paragraph(l, loc.clone());
                     *self = Self::Line;
                     Ok(ParentLineKind::NestedEnd(Box::new(p)))
                 }
                 LineKind::CommentMarker => Ok(ParentLineKind::Comment),
                 LineKind::CommentDelimiter(delimiter) => {
-                    let p = Block::new_paragraph(l);
+                    let p = Block::new_paragraph(l, loc.clone());
                     *self = Self::DelimitedComment(delimiter);
                     Ok(ParentLineKind::NestedEnd(Box::new(p)))
                 }
@@ -1813,30 +1850,34 @@ impl ParentParser {
                 | LineKind::ListingDelimiter(_)
                 | LineKind::LiteralDelimiter(_)
                 | LineKind::PassthroughDelimiter(_)) => {
-                    let p = Block::new_paragraph(l);
+                    let p = Block::new_paragraph(l, loc.clone());
                     *self = Self::Line;
                     Ok(ParentLineKind::EndWithNesting(Box::new(p), line_kind))
                 }
                 LineKind::InterruptingLine => {
-                    let p = Block::new_paragraph(l);
-                    *self = Self::Paragraph(input.raw.to_string());
+                    let p = Block::new_paragraph(l, loc.clone());
+                    *self = Self::Paragraph(
+                        input.raw.to_string(),
+                        Location::new(input.number, input.raw),
+                    );
                     Ok(ParentLineKind::NestedEnd(Box::new(p)))
                 }
                 _ => {
                     l.push('\n');
                     l.push_str(input.raw);
+                    loc.end = LocationBoundary::new(input.number, input.raw.len());
                     Ok(ParentLineKind::Nest)
                 }
             },
             Self::AttributedParagraph(_positional, _named, l) => match input.kind {
                 LineKind::Empty => {
-                    let p = Block::new_paragraph(l);
+                    let p = Block::new_paragraph(l, Location::new(input.number, input.raw));
                     *self = Self::Line;
                     Ok(ParentLineKind::NestedEnd(Box::new(p)))
                 }
                 LineKind::CommentMarker => Ok(ParentLineKind::Comment),
                 LineKind::CommentDelimiter(delimiter) => {
-                    let p = Block::new_paragraph(l);
+                    let p = Block::new_paragraph(l, Location::new(input.number, input.raw));
                     *self = Self::DelimitedComment(delimiter);
                     Ok(ParentLineKind::NestedEnd(Box::new(p)))
                 }
@@ -1973,17 +2014,17 @@ impl ParentParser {
                     Ok(ParentLineKind::Nest)
                 }
             },
-            Self::Break(BreakVariant::Page) => match input.kind {
+            Self::Break(BreakVariant::Page, loc) => match input.kind {
                 LineKind::Empty => {
                     *self = Self::Line;
                     Ok(ParentLineKind::NestedEnd(Box::new(Block::new_page_break())))
                 }
                 line_kind => {
-                    *self = Self::Paragraph("<<<".to_string());
+                    *self = Self::Paragraph("<<<".to_string(), loc.clone());
                     Ok(ParentLineKind::Reprocess(line_kind))
                 }
             },
-            Self::Break(BreakVariant::Thematic) => match input.kind {
+            Self::Break(BreakVariant::Thematic, loc) => match input.kind {
                 LineKind::Empty => {
                     *self = Self::Line;
                     Ok(ParentLineKind::NestedEnd(Box::new(
@@ -1991,7 +2032,7 @@ impl ParentParser {
                     )))
                 }
                 line_kind => {
-                    *self = Self::Paragraph("'''".to_string());
+                    *self = Self::Paragraph("'''".to_string(), loc.clone());
                     Ok(ParentLineKind::Reprocess(line_kind))
                 }
             },
@@ -2073,8 +2114,8 @@ pub(crate) enum ListParser {
     #[default]
     Principal,
     Line,
-    ListContinuation,
-    ContinuedParagraph(String),
+    ListContinuation(Location),
+    ContinuedParagraph(String, Location),
     Child(
         Box<ListParser>,
         ListVariant,
@@ -2095,7 +2136,7 @@ impl ListParser {
                     Ok(ListLineKind::Skip)
                 }
                 LineKind::InterruptingLine => {
-                    *self = Self::ListContinuation;
+                    *self = Self::ListContinuation(Location::new(input.number, input.raw));
                     Ok(ListLineKind::Nest)
                 }
                 LineKind::UnorderedListMarker { marker, principal } => {
@@ -2224,7 +2265,7 @@ impl ListParser {
                 }
                 line_kind => Ok(ListLineKind::End(line_kind)),
             },
-            Self::ListContinuation => match input.kind {
+            Self::ListContinuation(_) => match input.kind {
                 LineKind::ExampleDelimiter(delimiter) => {
                     *self = Self::Delimited(
                         Default::default(),
@@ -2286,19 +2327,24 @@ impl ListParser {
                     Ok(ListLineKind::Delimiter(delimiter))
                 }
                 LineKind::Unknown => {
-                    *self = Self::ContinuedParagraph(input.raw.to_string());
+                    *self = Self::ContinuedParagraph(
+                        input.raw.to_string(),
+                        Location::new(input.number, input.raw),
+                    );
                     Ok(ListLineKind::Skip)
                 }
                 k => todo!("parse_line: ListParser::{:?}: LineKind::{:?}", self, k),
             },
-            Self::ContinuedParagraph(paragraph) => match input.kind {
+            Self::ContinuedParagraph(paragraph, loc) => match input.kind {
                 LineKind::Unknown => {
                     paragraph.push_str(input.raw);
+                    loc.end = LocationBoundary::new(input.number, input.raw.len());
                     Ok(ListLineKind::Skip)
                 }
                 line_kind => Ok(ListLineKind::End(line_kind)),
             },
             Self::Child(parser, variant, items, marker, principal, blocks) => {
+                let loc = Location::new(input.number, input.raw);
                 match parser.parse_line(input, empty_count)? {
                     ListLineKind::InterruptingEnd(count) => {
                         items.push(ListItem::new_with_blocks(
@@ -2307,7 +2353,7 @@ impl ListParser {
                             Some(blocks.to_vec()),
                         ));
                         let list = variant.to_list(marker.to_string(), items.to_vec())?;
-                        *self = Self::ListContinuation;
+                        *self = Self::ListContinuation(loc);
                         if count == 0 {
                             Ok(ListLineKind::NestedEnd(list))
                         } else {
@@ -2322,7 +2368,7 @@ impl ListParser {
                             Some(blocks.to_vec()),
                         ));
                         let list = variant.to_list(marker.to_string(), items.to_vec())?;
-                        *self = Self::ListContinuation;
+                        *self = Self::ListContinuation(loc);
                         if count == 0 {
                             Ok(ListLineKind::NestedEnd(list))
                         } else {
@@ -2416,8 +2462,8 @@ impl ListParser {
     fn finish(&self) -> Option<Block> {
         match self {
             Self::Principal | Self::Line => None,
-            Self::ListContinuation => Some(Block::new_paragraph("+")),
-            Self::ContinuedParagraph(p) => Some(Block::new_paragraph(p)),
+            Self::ListContinuation(loc) => Some(Block::new_paragraph("+", loc.clone())),
+            Self::ContinuedParagraph(p, loc) => Some(Block::new_paragraph(p, loc.clone())),
             Self::Child(parser, variant, items, marker, principal, blocks) => {
                 let mut items = items.to_vec();
                 let mut blocks = blocks.to_vec();
@@ -2472,8 +2518,8 @@ pub(crate) enum DlistParser {
     #[default]
     Principal,
     Line,
-    ListContinuation,
-    ContinuedParagraph(String),
+    ListContinuation(Location),
+    ContinuedParagraph(String, Location),
     Child(
         Box<DlistParser>,
         Vec<DlistItem>,
@@ -2498,7 +2544,7 @@ impl DlistParser {
                     Ok(DlistLineKind::Skip)
                 }
                 LineKind::InterruptingLine => {
-                    *self = Self::ListContinuation;
+                    *self = Self::ListContinuation(Location::new(input.number, input.raw));
                     Ok(DlistLineKind::Nest)
                 }
                 LineKind::DescriptionListMarker {
@@ -2529,9 +2575,12 @@ impl DlistParser {
                 ),
                 k => todo!("parse_line: DlistParser::{:?}: LineKind::{:?}", self, k),
             },
-            Self::ListContinuation => match input.kind {
+            Self::ListContinuation(_) => match input.kind {
                 LineKind::Unknown => {
-                    *self = Self::ContinuedParagraph(input.raw.to_string());
+                    *self = Self::ContinuedParagraph(
+                        input.raw.to_string(),
+                        Location::new(input.number, input.raw),
+                    );
                     Ok(DlistLineKind::Nest)
                 }
                 LineKind::ExampleDelimiter(delimiter) => {
@@ -2596,14 +2645,16 @@ impl DlistParser {
                 }
                 k => todo!("parse_line: DlistParser::{:?}: LineKind::{:?}", self, k),
             },
-            Self::ContinuedParagraph(paragraph) => match input.kind {
+            Self::ContinuedParagraph(paragraph, loc) => match input.kind {
                 LineKind::Unknown => {
                     paragraph.push_str(input.raw);
+                    loc.end = LocationBoundary::new(input.number, input.raw.len());
                     Ok(DlistLineKind::Skip)
                 }
                 k => todo!("parse_line: DlistParser::{:?}: LineKind::{:?}", self, k),
             },
             Self::Child(parser, items, marker, terms, principal, blocks) => {
+                let loc = Location::new(input.number, input.raw);
                 match parser.parse_line(input, empty_count)? {
                     DlistLineKind::InterruptingEnd(count) => {
                         items.push(DlistItem::new_with_blocks(
@@ -2614,7 +2665,7 @@ impl DlistParser {
                         )?);
                         let dlist =
                             Block::new_description_list(marker.to_string(), mem::take(items))?;
-                        *self = Self::ListContinuation;
+                        *self = Self::ListContinuation(loc);
                         if count == 0 {
                             Ok(DlistLineKind::NestedEnd(dlist))
                         } else {
@@ -2631,7 +2682,7 @@ impl DlistParser {
                         )?);
                         let dlist =
                             Block::new_description_list(marker.to_string(), mem::take(items))?;
-                        *self = Self::ListContinuation;
+                        *self = Self::ListContinuation(loc);
                         if count == 0 {
                             Ok(DlistLineKind::NestedEnd(dlist))
                         } else {
@@ -2686,8 +2737,8 @@ impl DlistParser {
     fn finish(&self) -> Option<Block> {
         match self {
             Self::Principal | Self::Line => None,
-            Self::ListContinuation => Some(Block::new_paragraph("+")),
-            Self::ContinuedParagraph(p) => Some(Block::new_paragraph(p)),
+            Self::ListContinuation(loc) => Some(Block::new_paragraph("+", loc.clone())),
+            Self::ContinuedParagraph(p, loc) => Some(Block::new_paragraph(p, loc.clone())),
             Self::Child(parser, items, marker, terms, principal, blocks) => {
                 let mut items = items.to_vec();
                 let mut blocks = blocks.to_vec();
@@ -2827,6 +2878,7 @@ mod tests {
 
     mod header_parser {
         use super::*;
+        use std::num::NonZero;
 
         #[test]
         fn line_prase_line_empty() {
@@ -2836,7 +2888,7 @@ mod tests {
                 p.parse_line(LineInput {
                     raw,
                     kind: LineKind::parse(raw),
-                    number: 1
+                    number: NonZero::new(1).unwrap()
                 }),
                 Ok(HeaderLineKind::End)
             );
@@ -2848,7 +2900,7 @@ mod tests {
             let mut p = HeaderParser::Line;
             let raw = "= The Intrepid Chronicles";
             assert_matches!(
-                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 1 }),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: NonZero::new(1).unwrap() }),
                 Ok(HeaderLineKind::Title(t1, LineKind::HeadingMarker { level: 0, title: t2 })) if t1 == "The Intrepid Chronicles" && t1 == t2
             );
             assert_matches!(p, HeaderParser::AuthorLine);
@@ -2859,7 +2911,7 @@ mod tests {
             let mut p = HeaderParser::Line;
             let raw = ":name-of-an-attribute: value of the attribute";
             assert_matches!(
-                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 1 }),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: NonZero::new(1).unwrap() }),
                 Ok(HeaderLineKind::Attribute(n, v))
                     if n == "name-of-an-attribute"
                     && v == "value of the attribute"
@@ -2872,7 +2924,7 @@ mod tests {
             let mut p = HeaderParser::Line;
             let raw = ":!name:";
             assert_matches!(
-                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 1 }),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: NonZero::new(1).unwrap() }),
                 Ok(HeaderLineKind::UnsetAttribute(n)) if n == "name"
             );
             assert_matches!(p, HeaderParser::Line);
@@ -2883,7 +2935,7 @@ mod tests {
             let mut p = HeaderParser::Line;
             let raw = ":name!:";
             assert_matches!(
-                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 1 }),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: NonZero::new(1).unwrap() }),
                 Ok(HeaderLineKind::UnsetAttribute(n)) if n == "name"
             );
             assert_matches!(p, HeaderParser::Line);
@@ -2894,7 +2946,7 @@ mod tests {
             let mut p = HeaderParser::Line;
             let raw = ":!name!:";
             assert_matches!(
-                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 1 }),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: NonZero::new(1).unwrap() }),
                 Ok(HeaderLineKind::ClearAttribute(n)) if n == "name"
             );
             assert_matches!(p, HeaderParser::Line);
@@ -2905,7 +2957,7 @@ mod tests {
             let mut p = HeaderParser::Line;
             let raw = ":name-of-an-attribute:";
             assert_matches!(
-                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 1 }),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: NonZero::new(1).unwrap() }),
                 Ok(HeaderLineKind::Attribute(n, v))
                     if n == "name-of-an-attribute"
                     && v.is_empty()
@@ -2921,7 +2973,7 @@ mod tests {
                 p.parse_line(LineInput {
                     raw,
                     kind: LineKind::parse(raw),
-                    number: 1
+                    number: NonZero::new(1).unwrap()
                 }),
                 Ok(HeaderLineKind::Wrap)
             );
@@ -2941,7 +2993,7 @@ mod tests {
                 p.parse_line(LineInput {
                     raw,
                     kind: LineKind::parse(raw),
-                    number: 1
+                    number: NonZero::new(1).unwrap()
                 }),
                 Ok(HeaderLineKind::Wrap)
             );
@@ -2961,7 +3013,7 @@ mod tests {
                 p.parse_line(LineInput {
                     raw,
                     kind: LineKind::parse(raw),
-                    number: 2
+                    number: NonZero::new(2).unwrap()
                 }),
                 Ok(HeaderLineKind::End)
             );
@@ -2973,7 +3025,7 @@ mod tests {
             let mut p = HeaderParser::AuthorLine;
             let raw = "Kismet R. Lee <kismet@asciidoctor.org>";
             assert_matches!(
-                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 2 }),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: NonZero::new(2).unwrap() }),
                 Ok(HeaderLineKind::Authors(a))
                     if matches!(a.as_slice(), [Author { fullname, email: Some(email) }]
                         if fullname == "Kismet R. Lee"
@@ -2987,7 +3039,7 @@ mod tests {
             let mut p = HeaderParser::AuthorLine;
             let raw = "Kismet R. Lee <kismet@asciidoctor.org>; B. Steppenwolf; Pax Draeke <pax@asciidoctor.org>";
             assert_matches!(
-                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 2 }),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: NonZero::new(2).unwrap() }),
                 Ok(HeaderLineKind::Authors(a))
                     if matches!(
                         a.as_slice(),
@@ -3008,7 +3060,7 @@ mod tests {
             let mut p = HeaderParser::AuthorLine;
             let raw = ":name-of-an-attribute: value of the attribute";
             assert_matches!(
-                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 2 }),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: NonZero::new(2).unwrap() }),
                 Ok(HeaderLineKind::Attribute(n, v))
                     if n == "name-of-an-attribute"
                     && v == "value of the attribute"
@@ -3021,7 +3073,7 @@ mod tests {
             let mut p = HeaderParser::AuthorLine;
             let raw = ":!name:";
             assert_matches!(
-                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 2 }),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: NonZero::new(2).unwrap() }),
                 Ok(HeaderLineKind::UnsetAttribute(n)) if n == "name"
             );
             assert_matches!(p, HeaderParser::Line);
@@ -3032,7 +3084,7 @@ mod tests {
             let mut p = HeaderParser::AuthorLine;
             let raw = ":name!:";
             assert_matches!(
-                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 2 }),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: NonZero::new(2).unwrap() }),
                 Ok(HeaderLineKind::UnsetAttribute(n)) if n == "name"
             );
             assert_matches!(p, HeaderParser::Line);
@@ -3043,7 +3095,7 @@ mod tests {
             let mut p = HeaderParser::AuthorLine;
             let raw = ":!name!:";
             assert_matches!(
-                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 2 }),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: NonZero::new(2).unwrap() }),
                 Ok(HeaderLineKind::ClearAttribute(n)) if n == "name"
             );
             assert_matches!(p, HeaderParser::Line);
@@ -3054,7 +3106,7 @@ mod tests {
             let mut p = HeaderParser::AuthorLine;
             let raw = ":name-of-an-attribute:";
             assert_matches!(
-                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 2 }),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: NonZero::new(2).unwrap() }),
                 Ok(HeaderLineKind::Attribute(n, v))
                     if n == "name-of-an-attribute"
                     && v.is_empty()
@@ -3070,7 +3122,7 @@ mod tests {
                 p.parse_line(LineInput {
                     raw,
                     kind: LineKind::parse(raw),
-                    number: 2
+                    number: NonZero::new(2).unwrap()
                 }),
                 Ok(HeaderLineKind::Wrap)
             );
@@ -3090,7 +3142,7 @@ mod tests {
                 p.parse_line(LineInput {
                     raw,
                     kind: LineKind::parse(raw),
-                    number: 2
+                    number: NonZero::new(2).unwrap()
                 }),
                 Ok(HeaderLineKind::Wrap)
             );
@@ -3110,7 +3162,7 @@ mod tests {
                 p.parse_line(LineInput {
                     raw,
                     kind: LineKind::parse(raw),
-                    number: 3
+                    number: NonZero::new(3).unwrap()
                 }),
                 Ok(HeaderLineKind::End)
             );
@@ -3122,7 +3174,7 @@ mod tests {
             let mut p = HeaderParser::RevisionLine;
             let raw = "2.9, October 31, 2021: Fall incarnation";
             assert_matches!(
-                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 3 }),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: NonZero::new(3).unwrap() }),
                 Ok(HeaderLineKind::Revision(n, Some(d), Some(r)))
                     if n == "2.9"
                     && d == "October 31, 2021"
@@ -3136,7 +3188,7 @@ mod tests {
             let mut p = HeaderParser::RevisionLine;
             let raw = "v7.5";
             assert_matches!(
-                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 3 }),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: NonZero::new(3).unwrap() }),
                 Ok(HeaderLineKind::Revision(n, None, None)) if n == "7.5"
             );
             assert_matches!(p, HeaderParser::Line);
@@ -3147,7 +3199,7 @@ mod tests {
             let mut p = HeaderParser::RevisionLine;
             let raw = "7.5, 1-29-2020";
             assert_matches!(
-                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 3 }),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: NonZero::new(3).unwrap() }),
                 Ok(HeaderLineKind::Revision(n, Some(d), None))
                     if n == "7.5"
                     && d == "1-29-2020"
@@ -3160,7 +3212,7 @@ mod tests {
             let mut p = HeaderParser::RevisionLine;
             let raw = "7.5: A new analysis";
             assert_matches!(
-                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 3 }),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: NonZero::new(3).unwrap() }),
                 Ok(HeaderLineKind::Revision(n, None, Some(r)))
                     if n == "7.5"
                     && r == "A new analysis"
@@ -3173,7 +3225,7 @@ mod tests {
             let mut p = HeaderParser::RevisionLine;
             let raw = "LPR55, {docdate}: A Special ⚄ Edition";
             assert_matches!(
-                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 3 }),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: NonZero::new(3).unwrap() }),
                 Ok(HeaderLineKind::Revision(n, Some(d), Some(r)))
                     if n == "55"
                     && d == "{docdate}"
@@ -3187,7 +3239,7 @@ mod tests {
             let mut p = HeaderParser::RevisionLine;
             let raw = ":name-of-an-attribute: value of the attribute";
             assert_matches!(
-                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 3 }),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: NonZero::new(3).unwrap() }),
                 Ok(HeaderLineKind::Attribute(n, v))
                     if n == "name-of-an-attribute"
                     && v == "value of the attribute"
@@ -3200,7 +3252,7 @@ mod tests {
             let mut p = HeaderParser::RevisionLine;
             let raw = ":!name:";
             assert_matches!(
-                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 3 }),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: NonZero::new(3).unwrap() }),
                 Ok(HeaderLineKind::UnsetAttribute(n)) if n == "name"
             );
             assert_matches!(p, HeaderParser::Line);
@@ -3211,7 +3263,7 @@ mod tests {
             let mut p = HeaderParser::RevisionLine;
             let raw = ":name!:";
             assert_matches!(
-                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 3 }),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: NonZero::new(3).unwrap() }),
                 Ok(HeaderLineKind::UnsetAttribute(n)) if n == "name"
             );
             assert_matches!(p, HeaderParser::Line);
@@ -3222,7 +3274,7 @@ mod tests {
             let mut p = HeaderParser::RevisionLine;
             let raw = ":!name!:";
             assert_matches!(
-                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 3 }),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: NonZero::new(3).unwrap() }),
                 Ok(HeaderLineKind::ClearAttribute(n)) if n == "name"
             );
             assert_matches!(p, HeaderParser::Line);
@@ -3233,7 +3285,7 @@ mod tests {
             let mut p = HeaderParser::RevisionLine;
             let raw = ":name-of-an-attribute:";
             assert_matches!(
-                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 3 }),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: NonZero::new(3).unwrap() }),
                 Ok(HeaderLineKind::Attribute(n, v))
                     if n == "name-of-an-attribute"
                     && v.is_empty()
@@ -3249,7 +3301,7 @@ mod tests {
                 p.parse_line(LineInput {
                     raw,
                     kind: LineKind::parse(raw),
-                    number: 3
+                    number: NonZero::new(3).unwrap()
                 }),
                 Ok(HeaderLineKind::Wrap)
             );
@@ -3269,7 +3321,7 @@ mod tests {
                 p.parse_line(LineInput {
                     raw,
                     kind: LineKind::parse(raw),
-                    number: 3
+                    number: NonZero::new(3).unwrap()
                 }),
                 Ok(HeaderLineKind::Wrap)
             );
@@ -3286,7 +3338,7 @@ mod tests {
             let mut p = HeaderParser::Wrapped("description".to_string(), "If you have a very long line of text that you need to substitute regularly in a document, you may find it easier to split the value neatly in the header ".to_string());
             let raw = "so it remains readable to folks looking at the AsciiDoc source.";
             assert_matches!(
-                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 2 }),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: NonZero::new(2).unwrap() }),
                 Ok(HeaderLineKind::Attribute(n, v))
                     if n == "description"
                     && v == "If you have a very long line of text that you need to substitute regularly in a document, you may find it easier to split the value neatly in the header so it remains readable to folks looking at the AsciiDoc source."
@@ -3305,7 +3357,7 @@ mod tests {
                 p.parse_line(LineInput {
                     raw,
                     kind: LineKind::parse(raw),
-                    number: 2
+                    number: NonZero::new(2).unwrap()
                 }),
                 Ok(HeaderLineKind::Wrap)
             );
@@ -3328,7 +3380,7 @@ mod tests {
                 p.parse_line(LineInput {
                     raw,
                     kind: LineKind::parse(raw),
-                    number: 2
+                    number: NonZero::new(2).unwrap()
                 }),
                 Ok(HeaderLineKind::Wrap)
             );
@@ -3344,6 +3396,7 @@ mod tests {
     mod section_parser {
         use super::*;
         use crate::asg::block::{BlockMacro, Break, BreakInfo, MacroBody};
+        use std::num::NonZero;
 
         #[test]
         fn line_prase_line_empty() {
@@ -3354,7 +3407,7 @@ mod tests {
                     LineInput {
                         raw,
                         kind: LineKind::parse(raw),
-                        number: 1
+                        number: NonZero::new(1).unwrap()
                     },
                     0,
                     0
@@ -3373,7 +3426,7 @@ mod tests {
                     LineInput {
                         raw,
                         kind: LineKind::parse(raw),
-                        number: 1
+                        number: NonZero::new(1).unwrap()
                     },
                     0,
                     0
@@ -3398,7 +3451,7 @@ mod tests {
                     LineInput {
                         raw,
                         kind: LineKind::parse(raw),
-                        number: 1
+                        number: NonZero::new(1).unwrap()
                     },
                     0,
                     0
@@ -3423,7 +3476,7 @@ mod tests {
                     LineInput {
                         raw,
                         kind: LineKind::parse(raw),
-                        number: 1
+                        number: NonZero::new(1).unwrap()
                     },
                     0,
                     0
@@ -3448,7 +3501,7 @@ mod tests {
                     LineInput {
                         raw,
                         kind: LineKind::parse(raw),
-                        number: 1
+                        number: NonZero::new(1).unwrap()
                     },
                     0,
                     0
@@ -3473,7 +3526,7 @@ mod tests {
                     LineInput {
                         raw,
                         kind: LineKind::parse(raw),
-                        number: 1
+                        number: NonZero::new(1).unwrap()
                     },
                     0,
                     0
@@ -3498,7 +3551,7 @@ mod tests {
                     LineInput {
                         raw,
                         kind: LineKind::parse(raw),
-                        number: 1
+                        number: NonZero::new(1).unwrap()
                     },
                     0,
                     0
@@ -3523,7 +3576,7 @@ mod tests {
                     LineInput {
                         raw,
                         kind: LineKind::parse(raw),
-                        number: 1
+                        number: NonZero::new(1).unwrap()
                     },
                     0,
                     0
@@ -3548,7 +3601,7 @@ mod tests {
                     LineInput {
                         raw,
                         kind: LineKind::parse(raw),
-                        number: 1
+                        number: NonZero::new(1).unwrap()
                     },
                     0,
                     0
@@ -3573,7 +3626,7 @@ mod tests {
                     LineInput {
                         raw,
                         kind: LineKind::parse(raw),
-                        number: 1
+                        number: NonZero::new(1).unwrap()
                     },
                     0,
                     0
@@ -3598,7 +3651,7 @@ mod tests {
                     LineInput {
                         raw,
                         kind: LineKind::parse(raw),
-                        number: 1
+                        number: NonZero::new(1).unwrap()
                     },
                     0,
                     0
@@ -3623,7 +3676,7 @@ mod tests {
                     LineInput {
                         raw,
                         kind: LineKind::parse(raw),
-                        number: 1
+                        number: NonZero::new(1).unwrap()
                     },
                     0,
                     0
@@ -3648,7 +3701,7 @@ mod tests {
                     LineInput {
                         raw,
                         kind: LineKind::parse(raw),
-                        number: 1
+                        number: NonZero::new(1).unwrap()
                     },
                     0,
                     0
@@ -3673,7 +3726,7 @@ mod tests {
                     LineInput {
                         raw,
                         kind: LineKind::parse(raw),
-                        number: 1
+                        number: NonZero::new(1).unwrap()
                     },
                     0,
                     0
@@ -3698,7 +3751,7 @@ mod tests {
                     LineInput {
                         raw,
                         kind: LineKind::parse(raw),
-                        number: 1
+                        number: NonZero::new(1).unwrap()
                     },
                     0,
                     0
@@ -3723,7 +3776,7 @@ mod tests {
                     LineInput {
                         raw,
                         kind: LineKind::parse(raw),
-                        number: 1
+                        number: NonZero::new(1).unwrap()
                     },
                     0,
                     0
@@ -3748,7 +3801,7 @@ mod tests {
                     LineInput {
                         raw,
                         kind: LineKind::parse(raw),
-                        number: 1
+                        number: NonZero::new(1).unwrap()
                     },
                     0,
                     0
@@ -3773,7 +3826,7 @@ mod tests {
                     LineInput {
                         raw,
                         kind: LineKind::parse(raw),
-                        number: 1
+                        number: NonZero::new(1).unwrap()
                     },
                     0,
                     0
@@ -3798,7 +3851,7 @@ mod tests {
                     LineInput {
                         raw,
                         kind: LineKind::parse(raw),
-                        number: 1
+                        number: NonZero::new(1).unwrap()
                     },
                     0,
                     0
@@ -3823,7 +3876,7 @@ mod tests {
                     LineInput {
                         raw,
                         kind: LineKind::parse(raw),
-                        number: 1
+                        number: NonZero::new(1).unwrap()
                     },
                     0,
                     0
@@ -3848,7 +3901,7 @@ mod tests {
                     LineInput {
                         raw,
                         kind: LineKind::parse(raw),
-                        number: 1
+                        number: NonZero::new(1).unwrap()
                     },
                     0,
                     0
@@ -3873,7 +3926,7 @@ mod tests {
                     LineInput {
                         raw,
                         kind: LineKind::parse(raw),
-                        number: 1
+                        number: NonZero::new(1).unwrap()
                     },
                     0,
                     0
@@ -3897,7 +3950,7 @@ mod tests {
                     LineInput {
                         raw,
                         kind: LineKind::parse(raw),
-                        number: 1
+                        number: NonZero::new(1).unwrap()
                     },
                     0,
                     0
@@ -3921,7 +3974,7 @@ mod tests {
                     LineInput {
                         raw,
                         kind: LineKind::parse(raw),
-                        number: 1
+                        number: NonZero::new(1).unwrap()
                     },
                     0,
                     0
@@ -3941,7 +3994,7 @@ mod tests {
             let mut p = SectionParser::Line;
             let raw = "image::sunset.jpg[]";
             assert_matches!(
-                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 1 }, 0, 0),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: NonZero::new(1).unwrap() }, 0, 0),
                 Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(b)))
                     if matches!(
                         &*b,
@@ -3957,7 +4010,7 @@ mod tests {
             let mut p = SectionParser::Line;
             let raw = "video::video-file.mp4[]";
             assert_matches!(
-                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 1 }, 0, 0),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: NonZero::new(1).unwrap() }, 0, 0),
                 Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(b)))
                     if matches!(
                         &*b,
@@ -3973,7 +4026,7 @@ mod tests {
             let mut p = SectionParser::Line;
             let raw = "audio::ocean-waves.wav[]";
             assert_matches!(
-                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 1 }, 0, 0),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: NonZero::new(1).unwrap() }, 0, 0),
                 Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(b)))
                     if matches!(
                         &*b,
@@ -3989,7 +4042,7 @@ mod tests {
             let mut p = SectionParser::Line;
             let raw = "toc::[]";
             assert_matches!(
-                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 1 }, 0, 0),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: NonZero::new(1).unwrap() }, 0, 0),
                 Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(b)))
                     if matches!(*b, Block::Macro(BlockMacro::Toc(MacroBody { target: None, .. })))
             );
@@ -4005,14 +4058,14 @@ mod tests {
                     LineInput {
                         raw,
                         kind: LineKind::parse(raw),
-                        number: 1
+                        number: NonZero::new(1).unwrap()
                     },
                     0,
                     1
                 ),
                 Ok(SectionLineKind::Nest)
             );
-            assert_matches!(p, SectionParser::Break(BreakVariant::Page));
+            assert_matches!(p, SectionParser::Break(BreakVariant::Page, _loc));
         }
 
         #[test]
@@ -4024,14 +4077,14 @@ mod tests {
                     LineInput {
                         raw,
                         kind: LineKind::parse(raw),
-                        number: 1
+                        number: NonZero::new(1).unwrap()
                     },
                     0,
                     0
                 ),
                 Ok(SectionLineKind::Nest)
             );
-            assert_matches!(p, SectionParser::Paragraph(l) if l == "<<<");
+            assert_matches!(p, SectionParser::Paragraph(l, _loc) if l == "<<<");
         }
 
         #[test]
@@ -4043,14 +4096,14 @@ mod tests {
                     LineInput {
                         raw,
                         kind: LineKind::parse(raw),
-                        number: 1
+                        number: NonZero::new(1).unwrap()
                     },
                     0,
                     1
                 ),
                 Ok(SectionLineKind::Nest)
             );
-            assert_matches!(p, SectionParser::Break(BreakVariant::Thematic));
+            assert_matches!(p, SectionParser::Break(BreakVariant::Thematic, _loc));
         }
 
         #[test]
@@ -4062,14 +4115,14 @@ mod tests {
                     LineInput {
                         raw,
                         kind: LineKind::parse(raw),
-                        number: 1
+                        number: NonZero::new(1).unwrap()
                     },
                     0,
                     0
                 ),
                 Ok(SectionLineKind::Nest)
             );
-            assert_matches!(p, SectionParser::Paragraph(l) if l == "'''");
+            assert_matches!(p, SectionParser::Paragraph(l, _loc) if l == "'''");
         }
 
         #[test]
@@ -4085,7 +4138,7 @@ mod tests {
                     LineInput {
                         raw,
                         kind: LineKind::parse(raw),
-                        number: 1
+                        number: NonZero::new(1).unwrap()
                     },
                     0,
                     0
@@ -4102,10 +4155,13 @@ mod tests {
 
         #[test]
         fn break_page_prase_line_empty() {
-            let mut p = SectionParser::Break(BreakVariant::Page);
+            let mut p = SectionParser::Break(
+                BreakVariant::Page,
+                Location::new(NonZero::new(2).unwrap(), "<<<"),
+            );
             let raw = "";
             assert_matches!(
-                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 1 }, 0, 0),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: NonZero::new(3).unwrap() }, 0, 0),
                 Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(b)))
                     if matches!(*b, Block::Break(Break::Page(BreakInfo { .. })))
             );
@@ -4114,10 +4170,13 @@ mod tests {
 
         #[test]
         fn break_thematic_prase_line_empty() {
-            let mut p = SectionParser::Break(BreakVariant::Thematic);
+            let mut p = SectionParser::Break(
+                BreakVariant::Thematic,
+                Location::new(NonZero::new(2).unwrap(), "'''"),
+            );
             let raw = "";
             assert_matches!(
-                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 1 }, 0, 0),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: NonZero::new(3).unwrap() }, 0, 0),
                 Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(b)))
                     if matches!(*b, Block::Break(Break::Thematic(BreakInfo { .. })))
             );
@@ -4128,6 +4187,7 @@ mod tests {
     mod parent_parser {
         use super::*;
         use crate::asg::{Inline, InlineLiteral, Inlines, LiteralValue};
+        use std::num::NonZero;
 
         #[test]
         fn line_prase_line_empty() {
@@ -4138,7 +4198,7 @@ mod tests {
                     LineInput {
                         raw,
                         kind: LineKind::parse(raw),
-                        number: 1
+                        number: NonZero::new(1).unwrap()
                     },
                     0
                 ),
@@ -4152,7 +4212,7 @@ mod tests {
             let mut p = ParentParser::Line;
             let raw = "== Discrete Heading";
             assert_matches!(
-                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: 1 }, 0),
+                p.parse_line(LineInput { raw, kind: LineKind::parse(raw), number: NonZero::new(1).unwrap() }, 0),
                 Ok(ParentLineKind::NestedEnd(b))
                     if matches!(&*b, Block::Heading(DiscreteHeading {
                         level,

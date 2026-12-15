@@ -14,7 +14,15 @@ use std::num::NonZeroUsize;
 )]
 pub struct Location {
     start: LocationBoundary,
-    end: LocationBoundary,
+    pub(crate) end: LocationBoundary,
+}
+impl Location {
+    pub(crate) fn new(number: NonZeroUsize, line: &str) -> Self {
+        Self {
+            start: LocationBoundary::new(number, 1),
+            end: LocationBoundary::new(number, line.len()),
+        }
+    }
 }
 impl From<(LocationBoundary, LocationBoundary)> for Location {
     fn from(value: (LocationBoundary, LocationBoundary)) -> Self {
@@ -32,11 +40,20 @@ impl From<Location> for (LocationBoundary, LocationBoundary) {
 
 #[skip_serializing_none]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-struct LocationBoundary {
+pub(crate) struct LocationBoundary {
     line: NonZeroUsize,
     #[serde(rename = "col")]
     column: usize,
     file: Option<NonEmptyVec<String>>,
+}
+impl LocationBoundary {
+    pub(crate) fn new(line: NonZeroUsize, column: usize) -> Self {
+        Self {
+            line,
+            column,
+            file: None,
+        }
+    }
 }
 
 #[cfg(test)]
