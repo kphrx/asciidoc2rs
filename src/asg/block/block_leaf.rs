@@ -32,7 +32,11 @@ impl LeafBlock {
     }
 
     fn new_paragraph(text: &str, loc: Location) -> Self {
-        Self::Paragraph(LeafBody::new_text_with_location(text, loc))
+        if cfg!(feature = "location") {
+            Self::Paragraph(LeafBody::new_text_with_location(text, loc))
+        } else {
+            Self::Paragraph(LeafBody::new_text(text))
+        }
     }
 
     fn new_pass(text: &str) -> Self {
