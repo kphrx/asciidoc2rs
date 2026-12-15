@@ -1,9 +1,9 @@
 runner:
   cargo-check:
-    cmd: cargo check -q --message-format=short
+    cmd: cargo check --all-features -q --message-format=short
     format: cargo-check
     level: warning
   clippy:
-    cmd: cargo clippy -q --message-format=short --color=never
+    cmd: cargo clippy --all-features -q --message-format=short --color=never
     format: clippy
     level: warning
