@@ -82,6 +82,7 @@
     position:relative;
     table-layout:fixed;
     width:100%;
+    overflow: unset;
 
     tr, td {
       border:none;
