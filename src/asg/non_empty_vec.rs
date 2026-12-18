@@ -39,11 +39,6 @@ impl<T> IntoIterator for NonEmptyVec<T> {
         self.0.into_iter()
     }
 }
-impl<T> FromIterator<T> for NonEmptyVec<T> {
-    fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self {
-        Self(Vec::from_iter(iter))
-    }
-}
 
 #[cfg(test)]
 mod tests {
