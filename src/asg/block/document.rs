@@ -1,5 +1,5 @@
 use super::{BlockInfo, SectionBody};
-use crate::asg::{Inlines, Location};
+use crate::asg::{Inlines, Location, NonEmptyVec};
 use serde::{Deserialize, Serialize};
 use serde_with_macros::skip_serializing_none;
 
@@ -41,7 +41,7 @@ pub struct DocumentHeader {
 #[derive(Serialize, Deserialize, Debug, Default, Clone)]
 pub struct TitleAndAuthors {
     pub title: Option<Inlines>,
-    pub authors: Option<Vec<Author>>,
+    pub authors: Option<NonEmptyVec<Author>>,
     #[cfg_attr(not(feature = "location"), serde(skip_serializing))]
     pub(crate) location: Option<Location>,
 }

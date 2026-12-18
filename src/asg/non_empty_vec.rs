@@ -15,6 +15,10 @@ impl<T> NonEmptyVec<T> {
     pub const fn is_empty(&self) -> bool {
         false // self.0.is_empty()
     }
+
+    pub const fn as_slice(&self) -> &[T] {
+        self.0.as_slice()
+    }
 }
 impl<T> TryFrom<Vec<T>> for NonEmptyVec<T> {
     type Error = String;
@@ -33,6 +37,11 @@ impl<T> IntoIterator for NonEmptyVec<T> {
 
     fn into_iter(self) -> Self::IntoIter {
         self.0.into_iter()
+    }
+}
+impl<T> FromIterator<T> for NonEmptyVec<T> {
+    fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self {
+        Self(Vec::from_iter(iter))
     }
 }
 
