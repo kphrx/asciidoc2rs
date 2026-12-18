@@ -1,7 +1,5 @@
-use serde::{Deserialize, Serialize};
-
 use asciidoc2rs::Parser;
-
+use serde::{Deserialize, Serialize};
 use std::error::Error;
 use std::fs::File;
 use std::io;
