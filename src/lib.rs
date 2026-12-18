@@ -3,7 +3,7 @@
 pub mod asg;
 mod parser;
 use asg::block::{Author, Document, DocumentHeader, SectionOrBlock, TitleAndAuthors};
-use asg::Inlines;
+use asg::{Inlines, NonEmptyVec};
 use parser::{HeaderLineKind, HeaderParser, SectionLineKind, SectionParser};
 use std::collections::HashMap;
 use std::error::Error;
@@ -617,7 +617,7 @@ impl<'input> Parser<'input> {
                         ..
                     }) = header.as_deref_mut()
                     {
-                        title_and_authors.authors = Some(a);
+                        title_and_authors.authors = NonEmptyVec::new(a);
                         Ok(LineResult::Ok)
                     } else {
                         panic!("cannot call")
