@@ -612,32 +612,30 @@ impl<'input> Parser<'input> {
                             ..Default::default()
                         })
                         .collect();
-                    if let Some(DocumentHeader {
+                    let Some(DocumentHeader {
                         header: Some(ref mut title_and_authors),
                         ..
                     }) = header.as_deref_mut()
-                    {
-                        title_and_authors.authors = NonEmptyVec::new(a);
-                        Ok(LineResult::Ok)
-                    } else {
-                        panic!("cannot call")
-                    }
+                    else {
+                        unreachable!("HeaderParser can only return HeaderLineKind::Authors after processing the title.")
+                    };
+                    title_and_authors.authors = NonEmptyVec::new(a);
+                    Ok(LineResult::Ok)
                 }
                 HeaderLineKind::Revision(number, date, remark) => {
-                    if let Some(DocumentHeader {
+                    let Some(DocumentHeader {
                         attributes: ref mut attrs,
                         ..
                     }) = header.as_deref_mut()
-                    {
-                        attrs.insert("revnumber".to_string(), Some(number));
-                        if let Some(d) = date {
-                            attrs.insert("revdate".to_string(), Some(d));
-                        }
-                        if let Some(r) = remark {
-                            attrs.insert("revremark".to_string(), Some(r));
-                        }
-                    } else {
-                        panic!("cannot call")
+                    else {
+                        unreachable!("HeaderParser can only return HeaderLineKind::Revision after processing the authors line.")
+                    };
+                    attrs.insert("revnumber".to_string(), Some(number));
+                    if let Some(d) = date {
+                        attrs.insert("revdate".to_string(), Some(d));
+                    }
+                    if let Some(r) = remark {
+                        attrs.insert("revremark".to_string(), Some(r));
                     }
                     Ok(LineResult::Ok)
                 }
@@ -713,7 +711,7 @@ impl<'input> Parser<'input> {
                                 .to_string()),
                         }
                     }
-                    SectionLineKind::End(..) => panic!("cannot call"),
+                    SectionLineKind::End(..) => unreachable!(),
                     SectionLineKind::SectionEnd(section, 0, title) => {
                         match self.doctype {
                             Doctype::Book => {
