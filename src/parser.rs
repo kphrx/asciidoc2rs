@@ -2051,6 +2051,7 @@ impl ParentParser {
     fn finish(&self) -> Option<Block> {
         match self {
             Self::Line => None,
+            Self::Paragraph(line, loc) => Some(Block::new_paragraph(line, loc.clone())),
             Self::List(parser, variant, items, marker, principal, blocks) => {
                 let mut items = items.to_vec();
                 let mut blocks = blocks.to_vec();
