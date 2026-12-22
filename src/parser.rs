@@ -1087,18 +1087,23 @@ impl SectionParser {
                 }
                 _ => Ok(SectionLineKind::Comment),
             },
-            Self::Delimited(parser, variant, delimiter, blocks) => {
-                match parser.parse_line(input, empty_count)? {
-                    ParentLineKind::Delimiter(d) if d == *delimiter => {
-                        if let Some(block) = parser.finish() {
-                            blocks.push(block)
-                        }
-                        let block = variant.to_block(delimiter.to_string(), mem::take(blocks));
-                        *self = Self::Line;
-                        Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(Box::new(
-                            block,
-                        ))))
+            Self::Delimited(parser, variant, delimiter, blocks) => match input.kind {
+                LineKind::ExampleDelimiter(d)
+                | LineKind::SidebarDelimiter(d)
+                | LineKind::QuoteDelimiter(d)
+                | LineKind::OpenDelimiter(d)
+                    if d == *delimiter =>
+                {
+                    if let Some(block) = parser.finish() {
+                        blocks.push(block)
                     }
+                    let block = variant.to_block(delimiter.to_string(), mem::take(blocks));
+                    *self = Self::Line;
+                    Ok(SectionLineKind::NestedEnd(SectionOrBlock::Block(Box::new(
+                        block,
+                    ))))
+                }
+                kind => match parser.parse_line(LineInput { kind, ..input }, empty_count)? {
                     ParentLineKind::NestedEnd(block) => {
                         blocks.push(*block);
                         Ok(SectionLineKind::Nest)
@@ -1110,12 +1115,11 @@ impl SectionParser {
                     ParentLineKind::Reprocess(line_kind) => {
                         Ok(SectionLineKind::Reprocess(line_kind))
                     }
-                    ParentLineKind::Comment
-                    | ParentLineKind::Skip
-                    | ParentLineKind::Delimiter(_)
-                    | ParentLineKind::Nest => Ok(SectionLineKind::Nest),
-                }
-            }
+                    ParentLineKind::Comment | ParentLineKind::Skip | ParentLineKind::Nest => {
+                        Ok(SectionLineKind::Nest)
+                    }
+                },
+            },
             Self::DelimitedLeaf(variant, delimiter, lines) => match input.kind {
                 LineKind::QuoteDelimiter(d)
                 | LineKind::ListingDelimiter(d)
@@ -1407,7 +1411,7 @@ impl ParentParser {
                         delimiter.clone(),
                         Vec::with_capacity(0),
                     );
-                    Ok(ParentLineKind::Delimiter(delimiter))
+                    Ok(ParentLineKind::Nest)
                 }
                 LineKind::SidebarDelimiter(delimiter) => {
                     *self = Self::Delimited(
@@ -1416,7 +1420,7 @@ impl ParentParser {
                         delimiter.clone(),
                         Vec::with_capacity(0),
                     );
-                    Ok(ParentLineKind::Delimiter(delimiter))
+                    Ok(ParentLineKind::Nest)
                 }
                 LineKind::QuoteDelimiter(delimiter) => {
                     *self = Self::Delimited(
@@ -1425,7 +1429,7 @@ impl ParentParser {
                         delimiter.clone(),
                         Vec::with_capacity(0),
                     );
-                    Ok(ParentLineKind::Delimiter(delimiter))
+                    Ok(ParentLineKind::Nest)
                 }
                 LineKind::OpenDelimiter(delimiter) => {
                     *self = Self::Delimited(
@@ -1434,7 +1438,7 @@ impl ParentParser {
                         delimiter.clone(),
                         Vec::with_capacity(0),
                     );
-                    Ok(ParentLineKind::Delimiter(delimiter))
+                    Ok(ParentLineKind::Nest)
                 }
                 LineKind::ListingDelimiter(delimiter) => {
                     *self = Self::DelimitedLeaf(
@@ -1442,7 +1446,7 @@ impl ParentParser {
                         delimiter.clone(),
                         Vec::with_capacity(0),
                     );
-                    Ok(ParentLineKind::Delimiter(delimiter))
+                    Ok(ParentLineKind::Nest)
                 }
                 LineKind::LiteralDelimiter(delimiter) => {
                     *self = Self::DelimitedLeaf(
@@ -1450,7 +1454,7 @@ impl ParentParser {
                         delimiter.clone(),
                         Vec::with_capacity(0),
                     );
-                    Ok(ParentLineKind::Delimiter(delimiter))
+                    Ok(ParentLineKind::Nest)
                 }
                 LineKind::PassthroughDelimiter(delimiter) => {
                     *self = Self::DelimitedLeaf(
@@ -1458,7 +1462,7 @@ impl ParentParser {
                         delimiter.clone(),
                         Vec::with_capacity(0),
                     );
-                    Ok(ParentLineKind::Delimiter(delimiter))
+                    Ok(ParentLineKind::Nest)
                 }
                 LineKind::UnorderedListMarker { marker, principal } => {
                     *self = Self::List(
@@ -1618,7 +1622,7 @@ impl ParentParser {
                         delimiter.clone(),
                         Vec::with_capacity(0),
                     );
-                    Ok(ParentLineKind::Delimiter(delimiter))
+                    Ok(ParentLineKind::Nest)
                 }
                 LineKind::SidebarDelimiter(delimiter) => {
                     *self = Self::Delimited(
@@ -1627,7 +1631,7 @@ impl ParentParser {
                         delimiter.clone(),
                         Vec::with_capacity(0),
                     );
-                    Ok(ParentLineKind::Delimiter(delimiter))
+                    Ok(ParentLineKind::Nest)
                 }
                 LineKind::QuoteDelimiter(delimiter) => {
                     *self = Self::Delimited(
@@ -1636,7 +1640,7 @@ impl ParentParser {
                         delimiter.clone(),
                         Vec::with_capacity(0),
                     );
-                    Ok(ParentLineKind::Delimiter(delimiter))
+                    Ok(ParentLineKind::Nest)
                 }
                 LineKind::OpenDelimiter(delimiter) => {
                     *self = Self::Delimited(
@@ -1645,7 +1649,7 @@ impl ParentParser {
                         delimiter.clone(),
                         Vec::with_capacity(0),
                     );
-                    Ok(ParentLineKind::Delimiter(delimiter))
+                    Ok(ParentLineKind::Nest)
                 }
                 LineKind::ListingDelimiter(delimiter) => {
                     *self = Self::DelimitedLeaf(
@@ -1653,7 +1657,7 @@ impl ParentParser {
                         delimiter.clone(),
                         Vec::with_capacity(0),
                     );
-                    Ok(ParentLineKind::Delimiter(delimiter))
+                    Ok(ParentLineKind::Nest)
                 }
                 LineKind::LiteralDelimiter(delimiter) => {
                     *self = Self::DelimitedLeaf(
@@ -1661,7 +1665,7 @@ impl ParentParser {
                         delimiter.clone(),
                         Vec::with_capacity(0),
                     );
-                    Ok(ParentLineKind::Delimiter(delimiter))
+                    Ok(ParentLineKind::Nest)
                 }
                 LineKind::PassthroughDelimiter(delimiter) => {
                     *self = Self::DelimitedLeaf(
@@ -1669,7 +1673,7 @@ impl ParentParser {
                         delimiter.clone(),
                         Vec::with_capacity(0),
                     );
-                    Ok(ParentLineKind::Delimiter(delimiter))
+                    Ok(ParentLineKind::Nest)
                 }
                 LineKind::Unknown => {
                     *self = Self::AttributedParagraph(
@@ -1712,7 +1716,7 @@ impl ParentParser {
                             delimiter.clone(),
                             Vec::with_capacity(0),
                         );
-                        Ok(ParentLineKind::Delimiter(delimiter))
+                        Ok(ParentLineKind::Nest)
                     }
                     (LineKind::SidebarDelimiter(delimiter), ParentVariant::Sidebar) => {
                         *self = Self::Delimited(
@@ -1721,7 +1725,7 @@ impl ParentParser {
                             delimiter.clone(),
                             Vec::with_capacity(0),
                         );
-                        Ok(ParentLineKind::Delimiter(delimiter))
+                        Ok(ParentLineKind::Nest)
                     }
                     (LineKind::QuoteDelimiter(delimiter), ParentVariant::Quote) => {
                         *self = Self::Delimited(
@@ -1730,7 +1734,7 @@ impl ParentParser {
                             delimiter.clone(),
                             Vec::with_capacity(0),
                         );
-                        Ok(ParentLineKind::Delimiter(delimiter))
+                        Ok(ParentLineKind::Nest)
                     }
                     (LineKind::OpenDelimiter(delimiter), v) => {
                         *self = Self::Delimited(
@@ -1739,7 +1743,7 @@ impl ParentParser {
                             delimiter.clone(),
                             Vec::with_capacity(0),
                         );
-                        Ok(ParentLineKind::Delimiter(delimiter))
+                        Ok(ParentLineKind::Nest)
                     }
                     (k, _) => todo!("parse_line: ParentParser::{:?}: LineKind::{:?}", self, k),
                 }
@@ -1766,7 +1770,7 @@ impl ParentParser {
                             delimiter.clone(),
                             Vec::with_capacity(0),
                         );
-                        Ok(ParentLineKind::Delimiter(delimiter))
+                        Ok(ParentLineKind::Nest)
                     }
                     (
                         LineKind::OpenDelimiter(delimiter),
@@ -1777,28 +1781,28 @@ impl ParentParser {
                         | LeafVariant::Verse),
                     ) => {
                         *self = Self::DelimitedLeaf(v, delimiter.clone(), Vec::with_capacity(0));
-                        Ok(ParentLineKind::Delimiter(delimiter))
+                        Ok(ParentLineKind::Nest)
                     }
                     (
                         LineKind::ListingDelimiter(delimiter),
                         v @ (LeafVariant::Listing | LeafVariant::Source | LeafVariant::Literal),
                     ) => {
                         *self = Self::DelimitedLeaf(v, delimiter.clone(), Vec::with_capacity(0));
-                        Ok(ParentLineKind::Delimiter(delimiter))
+                        Ok(ParentLineKind::Nest)
                     }
                     (
                         LineKind::LiteralDelimiter(delimiter),
                         v @ (LeafVariant::Listing | LeafVariant::Literal),
                     ) => {
                         *self = Self::DelimitedLeaf(v, delimiter.clone(), Vec::with_capacity(0));
-                        Ok(ParentLineKind::Delimiter(delimiter))
+                        Ok(ParentLineKind::Nest)
                     }
                     (
                         LineKind::PassthroughDelimiter(delimiter),
                         v @ (LeafVariant::Passthrough | LeafVariant::Stem),
                     ) => {
                         *self = Self::DelimitedLeaf(v, delimiter.clone(), Vec::with_capacity(0));
-                        Ok(ParentLineKind::Delimiter(delimiter))
+                        Ok(ParentLineKind::Nest)
                     }
                     (LineKind::Unknown, v) => {
                         *self = Self::MasqueradingParagraph(
@@ -1933,7 +1937,7 @@ impl ParentParser {
                     }
                     ListLineKind::Skip => Ok(ParentLineKind::Skip),
                     ListLineKind::Marker(_, _) => Ok(ParentLineKind::Nest),
-                    ListLineKind::Delimiter(delimiter) => Ok(ParentLineKind::Delimiter(delimiter)),
+                    ListLineKind::Nest => Ok(ParentLineKind::Nest),
                     ListLineKind::End(line_kind) => {
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
@@ -1969,16 +1973,21 @@ impl ParentParser {
                 }
                 _ => Ok(ParentLineKind::Comment),
             },
-            Self::Delimited(parser, variant, delimiter, blocks) => {
-                match parser.parse_line(input, empty_count)? {
-                    ParentLineKind::Delimiter(d) if d == *delimiter => {
-                        if let Some(block) = parser.finish() {
-                            blocks.push(block)
-                        }
-                        let block = variant.to_block(delimiter.to_string(), mem::take(blocks));
-                        *self = Self::Line;
-                        Ok(ParentLineKind::NestedEnd(Box::new(block)))
+            Self::Delimited(parser, variant, delimiter, blocks) => match input.kind {
+                LineKind::ExampleDelimiter(d)
+                | LineKind::SidebarDelimiter(d)
+                | LineKind::QuoteDelimiter(d)
+                | LineKind::OpenDelimiter(d)
+                    if d == *delimiter =>
+                {
+                    if let Some(block) = parser.finish() {
+                        blocks.push(block)
                     }
+                    let block = variant.to_block(delimiter.to_string(), mem::take(blocks));
+                    *self = Self::Line;
+                    Ok(ParentLineKind::NestedEnd(Box::new(block)))
+                }
+                kind => match parser.parse_line(LineInput { kind, ..input }, empty_count)? {
                     ParentLineKind::NestedEnd(block) => {
                         blocks.push(*block);
                         Ok(ParentLineKind::Nest)
@@ -1990,12 +1999,11 @@ impl ParentParser {
                     ParentLineKind::Reprocess(line_kind) => {
                         Ok(ParentLineKind::Reprocess(line_kind))
                     }
-                    ParentLineKind::Comment
-                    | ParentLineKind::Skip
-                    | ParentLineKind::Delimiter(_)
-                    | ParentLineKind::Nest => Ok(ParentLineKind::Nest),
-                }
-            }
+                    ParentLineKind::Comment | ParentLineKind::Skip | ParentLineKind::Nest => {
+                        Ok(ParentLineKind::Nest)
+                    }
+                },
+            },
             Self::DelimitedLeaf(variant, delimiter, lines) => match input.kind {
                 LineKind::QuoteDelimiter(d)
                 | LineKind::ListingDelimiter(d)
@@ -2102,7 +2110,6 @@ impl ParentParser {
 pub(crate) enum ParentLineKind {
     Comment,
     Skip,
-    Delimiter(String),
     Nest,
     NestedEnd(Box<Block>),
     EndWithNesting(Box<Block>, LineKind),
@@ -2273,7 +2280,7 @@ impl ListParser {
                         delimiter.clone(),
                         Vec::with_capacity(0),
                     );
-                    Ok(ListLineKind::Delimiter(delimiter))
+                    Ok(ListLineKind::Nest)
                 }
                 LineKind::SidebarDelimiter(delimiter) => {
                     *self = Self::Delimited(
@@ -2282,7 +2289,7 @@ impl ListParser {
                         delimiter.clone(),
                         Vec::with_capacity(0),
                     );
-                    Ok(ListLineKind::Delimiter(delimiter))
+                    Ok(ListLineKind::Nest)
                 }
                 LineKind::QuoteDelimiter(delimiter) => {
                     *self = Self::Delimited(
@@ -2291,7 +2298,7 @@ impl ListParser {
                         delimiter.clone(),
                         Vec::with_capacity(0),
                     );
-                    Ok(ListLineKind::Delimiter(delimiter))
+                    Ok(ListLineKind::Nest)
                 }
                 LineKind::OpenDelimiter(delimiter) => {
                     *self = Self::Delimited(
@@ -2300,7 +2307,7 @@ impl ListParser {
                         delimiter.clone(),
                         Vec::with_capacity(0),
                     );
-                    Ok(ListLineKind::Delimiter(delimiter))
+                    Ok(ListLineKind::Nest)
                 }
                 LineKind::ListingDelimiter(delimiter) => {
                     *self = Self::DelimitedLeaf(
@@ -2308,7 +2315,7 @@ impl ListParser {
                         delimiter.clone(),
                         Vec::with_capacity(0),
                     );
-                    Ok(ListLineKind::Delimiter(delimiter))
+                    Ok(ListLineKind::Nest)
                 }
                 LineKind::LiteralDelimiter(delimiter) => {
                     *self = Self::DelimitedLeaf(
@@ -2316,7 +2323,7 @@ impl ListParser {
                         delimiter.clone(),
                         Vec::with_capacity(0),
                     );
-                    Ok(ListLineKind::Delimiter(delimiter))
+                    Ok(ListLineKind::Nest)
                 }
                 LineKind::PassthroughDelimiter(delimiter) => {
                     *self = Self::DelimitedLeaf(
@@ -2324,7 +2331,7 @@ impl ListParser {
                         delimiter.clone(),
                         Vec::with_capacity(0),
                     );
-                    Ok(ListLineKind::Delimiter(delimiter))
+                    Ok(ListLineKind::Nest)
                 }
                 LineKind::Unknown => {
                     *self = Self::ContinuedParagraph(
@@ -2506,7 +2513,6 @@ pub(crate) enum ListLineKind {
     Marker(String, String),
     OffsetOrderedMarker(usize, String),
     OffsetCalloutMarker(usize, String),
-    Delimiter(String),
     Nest,
     NestedEnd(Block),
     End(LineKind),
