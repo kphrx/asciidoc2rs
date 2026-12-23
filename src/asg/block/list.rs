@@ -84,7 +84,7 @@ pub struct ListItem {
 impl ListItem {
     pub(crate) fn new_with_blocks(
         marker: String,
-        principal: &str,
+        principal: String,
         blocks: Option<Vec<Block>>,
     ) -> Self {
         Self {
@@ -96,7 +96,7 @@ impl ListItem {
             },
             title: None,
             marker,
-            principal: Inlines::new_with_text(principal),
+            principal: Inlines::new_with_text(&principal),
             blocks: blocks.map(NonSectionBlockBody),
         }
     }

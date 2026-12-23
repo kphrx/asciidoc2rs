@@ -932,7 +932,7 @@ impl SectionParser {
                     ListLineKind::InterruptingEnd(_) => {
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
-                            principal,
+                            principal.to_string(),
                             Some(blocks.to_vec()),
                         ));
                         let list = variant.to_list(marker.to_string(), items.to_vec())?;
@@ -952,7 +952,7 @@ impl SectionParser {
                     ListLineKind::Marker(m, p) if m == *marker => {
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
-                            principal,
+                            principal.to_string(),
                             Some(blocks.to_vec()),
                         ));
                         *principal = p;
@@ -964,7 +964,7 @@ impl SectionParser {
                     ListLineKind::End(line_kind) => {
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
-                            principal,
+                            principal.to_string(),
                             Some(blocks.to_vec()),
                         ));
                         let list = variant.to_list(marker.to_string(), items.to_vec())?;
@@ -978,7 +978,7 @@ impl SectionParser {
                         blocks.push(b);
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
-                            principal,
+                            principal.to_string(),
                             Some(blocks.to_vec()),
                         ));
                         let list = variant.to_list(marker.to_string(), items.to_vec())?;
@@ -1094,7 +1094,7 @@ impl SectionParser {
                 | LineKind::OpenDelimiter(d)
                     if d == *delimiter =>
                 {
-                    if let Some(block) = parser.finish() {
+                    if let Some(block) = mem::take(parser.as_mut()).finish() {
                         blocks.push(block)
                     }
                     let block = variant.to_block(delimiter.to_string(), mem::take(blocks));
@@ -1187,12 +1187,12 @@ impl SectionParser {
                     blocks.push(body);
                 }
                 items.push(ListItem::new_with_blocks(
-                    marker.to_string(),
-                    &principal,
+                    marker.clone(),
+                    principal,
                     Some(blocks),
                 ));
                 variant
-                    .to_list(marker.to_string(), items.to_vec())
+                    .to_list(marker, items)
                     .ok()
                     .map(|l| SectionOrBlock::Block(Box::new(l)))
             }
@@ -1201,15 +1201,10 @@ impl SectionParser {
                     blocks.push(body);
                 }
                 items.push(
-                    DlistItem::new_with_blocks(
-                        marker.to_string(),
-                        terms.to_vec(),
-                        principal,
-                        Some(blocks),
-                    )
-                    .unwrap(),
+                    DlistItem::new_with_blocks(marker.clone(), terms, principal, Some(blocks))
+                        .unwrap(),
                 );
-                Block::new_description_list(marker.to_string(), items)
+                Block::new_description_list(marker, items)
                     .ok()
                     .map(|d| SectionOrBlock::Block(Box::new(d)))
             }
@@ -1914,7 +1909,7 @@ impl ParentParser {
                     ListLineKind::InterruptingEnd(_) => {
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
-                            principal,
+                            principal.to_string(),
                             Some(blocks.to_vec()),
                         ));
                         let list = variant.to_list(marker.to_string(), items.to_vec())?;
@@ -1928,7 +1923,7 @@ impl ParentParser {
                     ListLineKind::Marker(m, p) if m == *marker => {
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
-                            principal,
+                            principal.to_string(),
                             Some(blocks.to_vec()),
                         ));
                         *principal = p;
@@ -1941,7 +1936,7 @@ impl ParentParser {
                     ListLineKind::End(line_kind) => {
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
-                            principal,
+                            principal.to_string(),
                             Some(blocks.to_vec()),
                         ));
                         let list = variant.to_list(marker.to_string(), items.to_vec())?;
@@ -1952,7 +1947,7 @@ impl ParentParser {
                         blocks.push(child);
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
-                            principal,
+                            principal.to_string(),
                             Some(blocks.to_vec()),
                         ));
                         let list = variant.to_list(marker.to_string(), items.to_vec())?;
@@ -1980,7 +1975,7 @@ impl ParentParser {
                 | LineKind::OpenDelimiter(d)
                     if d == *delimiter =>
                 {
-                    if let Some(block) = parser.finish() {
+                    if let Some(block) = mem::take(parser.as_mut()).finish() {
                         blocks.push(block)
                     }
                     let block = variant.to_block(delimiter.to_string(), mem::take(blocks));
@@ -2048,46 +2043,36 @@ impl ParentParser {
         }
     }
 
-    fn finish(&self) -> Option<Block> {
+    fn finish(self) -> Option<Block> {
         match self {
             Self::Line => None,
-            Self::Paragraph(line, loc) => Some(Block::new_paragraph(line, loc.clone())),
-            Self::List(parser, variant, items, marker, principal, blocks) => {
-                let mut items = items.to_vec();
-                let mut blocks = blocks.to_vec();
+            Self::Paragraph(line, loc) => Some(Block::new_paragraph(&line, loc)),
+            Self::List(parser, variant, mut items, marker, principal, mut blocks) => {
                 if let Some(body) = parser.finish() {
                     blocks.push(body);
                 }
                 items.push(ListItem::new_with_blocks(
-                    marker.to_string(),
+                    marker.clone(),
                     principal,
                     Some(blocks),
                 ));
-                variant.to_list(marker.to_string(), items).ok()
+                variant.to_list(marker, items).ok()
             }
-            Self::Dlist(parser, items, marker, terms, principal, blocks) => {
-                let mut items = items.to_vec();
-                let mut blocks = blocks.to_vec();
+            Self::Dlist(parser, mut items, marker, terms, principal, mut blocks) => {
                 if let Some(body) = parser.finish() {
                     blocks.push(body);
                 }
                 items.push(
-                    DlistItem::new_with_blocks(
-                        marker.to_string(),
-                        terms.to_vec(),
-                        principal.clone(),
-                        Some(blocks),
-                    )
-                    .unwrap(),
+                    DlistItem::new_with_blocks(marker.clone(), terms, principal, Some(blocks))
+                        .unwrap(),
                 );
-                Block::new_description_list(marker.to_string(), items).ok()
+                Block::new_description_list(marker, items).ok()
             }
             Self::DelimitedComment(delimiter) => {
                 eprintln!("WARN: unterminated: `{}`", delimiter);
                 None
             }
-            Self::Delimited(parser, variant, delimiter, blocks) => {
-                let mut blocks = blocks.to_vec();
+            Self::Delimited(parser, variant, delimiter, mut blocks) => {
                 if let Some(block) = parser.finish() {
                     blocks.push(block)
                 }
@@ -2095,12 +2080,12 @@ impl ParentParser {
                     None
                 } else {
                     eprintln!("WARN: unterminated: `{}`", delimiter);
-                    Some(variant.to_block(delimiter.to_string(), blocks))
+                    Some(variant.to_block(delimiter, blocks))
                 }
             }
             Self::DelimitedLeaf(variant, delimiter, lines) => {
                 eprintln!("WARN: unterminated: `{}`", delimiter);
-                Some(variant.to_leaf_with_delimiter(delimiter.to_string(), &lines.join("\n")))
+                Some(variant.to_leaf_with_delimiter(delimiter, &lines.join("\n")))
             }
             _ => todo!("finish: ParentParser::{:?}", self),
         }
@@ -2357,7 +2342,7 @@ impl ListParser {
                     ListLineKind::InterruptingEnd(count) => {
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
-                            principal,
+                            principal.to_string(),
                             Some(blocks.to_vec()),
                         ));
                         let list = variant.to_list(marker.to_string(), items.to_vec())?;
@@ -2372,7 +2357,7 @@ impl ListParser {
                         blocks.push(child);
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
-                            principal,
+                            principal.to_string(),
                             Some(blocks.to_vec()),
                         ));
                         let list = variant.to_list(marker.to_string(), items.to_vec())?;
@@ -2390,7 +2375,7 @@ impl ListParser {
                     ListLineKind::Marker(m, p) if m == *marker => {
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
-                            principal,
+                            principal.to_string(),
                             Some(blocks.to_vec()),
                         ));
                         *principal = p;
@@ -2403,7 +2388,7 @@ impl ListParser {
                     {
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
-                            principal,
+                            principal.to_string(),
                             Some(blocks.to_vec()),
                         ));
                         *marker = format!("{}.", offset);
@@ -2418,7 +2403,7 @@ impl ListParser {
                     {
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
-                            principal,
+                            principal.to_string(),
                             Some(blocks.to_vec()),
                         ));
                         *marker = format!("<{}>", offset);
@@ -2432,7 +2417,7 @@ impl ListParser {
                         blocks.push(child);
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
-                            principal,
+                            principal.to_string(),
                             Some(blocks.to_vec()),
                         ));
                         *self = Self::Line;
@@ -2442,7 +2427,7 @@ impl ListParser {
                     ListLineKind::End(line_kind) => {
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
-                            principal,
+                            principal.to_string(),
                             Some(blocks.to_vec()),
                         ));
                         let list = variant.to_list(marker.to_string(), items.to_vec())?;
@@ -2453,7 +2438,7 @@ impl ListParser {
                         blocks.push(child);
                         items.push(ListItem::new_with_blocks(
                             marker.to_string(),
-                            principal,
+                            principal.to_string(),
                             Some(blocks.to_vec()),
                         ));
                         let list = variant.to_list(marker.to_string(), items.to_vec())?;
@@ -2467,26 +2452,23 @@ impl ListParser {
         }
     }
 
-    fn finish(&self) -> Option<Block> {
+    fn finish(self) -> Option<Block> {
         match self {
             Self::Principal | Self::Line => None,
-            Self::ListContinuation(loc) => Some(Block::new_paragraph("+", loc.clone())),
-            Self::ContinuedParagraph(p, loc) => Some(Block::new_paragraph(p, loc.clone())),
-            Self::Child(parser, variant, items, marker, principal, blocks) => {
-                let mut items = items.to_vec();
-                let mut blocks = blocks.to_vec();
+            Self::ListContinuation(loc) => Some(Block::new_paragraph("+", loc)),
+            Self::ContinuedParagraph(p, loc) => Some(Block::new_paragraph(&p, loc)),
+            Self::Child(parser, variant, mut items, marker, principal, mut blocks) => {
                 if let Some(child) = parser.finish() {
                     blocks.push(child);
                 }
                 items.push(ListItem::new_with_blocks(
-                    marker.to_string(),
+                    marker.clone(),
                     principal,
                     Some(blocks),
                 ));
-                variant.to_list(marker.to_string(), items).ok()
+                variant.to_list(marker, items).ok()
             }
-            Self::Delimited(parser, variant, delimiter, blocks) => {
-                let mut blocks = blocks.to_vec();
+            Self::Delimited(parser, variant, delimiter, mut blocks) => {
                 if let Some(block) = parser.finish() {
                     blocks.push(block)
                 }
@@ -2494,12 +2476,12 @@ impl ListParser {
                     None
                 } else {
                     eprintln!("WARN: unterminated: `{}`", delimiter);
-                    Some(variant.to_block(delimiter.to_string(), blocks))
+                    Some(variant.to_block(delimiter, blocks))
                 }
             }
             Self::DelimitedLeaf(variant, delimiter, lines) => {
                 eprintln!("WARN: unterminated: `{}`", delimiter);
-                Some(variant.to_leaf_with_delimiter(delimiter.to_string(), &lines.join("\n")))
+                Some(variant.to_leaf_with_delimiter(delimiter, &lines.join("\n")))
             }
         }
     }
@@ -2741,30 +2723,22 @@ impl DlistParser {
         }
     }
 
-    fn finish(&self) -> Option<Block> {
+    fn finish(self) -> Option<Block> {
         match self {
             Self::Principal | Self::Line => None,
-            Self::ListContinuation(loc) => Some(Block::new_paragraph("+", loc.clone())),
-            Self::ContinuedParagraph(p, loc) => Some(Block::new_paragraph(p, loc.clone())),
-            Self::Child(parser, items, marker, terms, principal, blocks) => {
-                let mut items = items.to_vec();
-                let mut blocks = blocks.to_vec();
+            Self::ListContinuation(loc) => Some(Block::new_paragraph("+", loc)),
+            Self::ContinuedParagraph(p, loc) => Some(Block::new_paragraph(&p, loc)),
+            Self::Child(parser, mut items, marker, terms, principal, mut blocks) => {
                 if let Some(child) = parser.finish() {
                     blocks.push(child);
                 }
                 items.push(
-                    DlistItem::new_with_blocks(
-                        marker.to_string(),
-                        terms.to_vec(),
-                        principal.clone(),
-                        Some(blocks),
-                    )
-                    .unwrap(),
+                    DlistItem::new_with_blocks(marker.clone(), terms, principal, Some(blocks))
+                        .unwrap(),
                 );
-                Block::new_description_list(marker.to_string(), items).ok()
+                Block::new_description_list(marker, items).ok()
             }
-            Self::Delimited(parser, variant, delimiter, blocks) => {
-                let mut blocks = blocks.to_vec();
+            Self::Delimited(parser, variant, delimiter, mut blocks) => {
                 if let Some(block) = parser.finish() {
                     blocks.push(block)
                 }
@@ -2772,12 +2746,12 @@ impl DlistParser {
                     None
                 } else {
                     eprintln!("WARN: unterminated: `{}`", delimiter);
-                    Some(variant.to_block(delimiter.to_string(), blocks))
+                    Some(variant.to_block(delimiter, blocks))
                 }
             }
             Self::DelimitedLeaf(variant, delimiter, lines) => {
                 eprintln!("WARN: unterminated: `{}`", delimiter);
-                Some(variant.to_leaf_with_delimiter(delimiter.to_string(), &lines.join("\n")))
+                Some(variant.to_leaf_with_delimiter(delimiter, &lines.join("\n")))
             }
         }
     }
