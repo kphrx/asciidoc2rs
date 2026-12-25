@@ -33,8 +33,14 @@ jobs:
         env:
           RUSTFLAGS: ${{ case(matrix.toolchain == 'stable', '-C instrument-coverage', '') }}
         run: |
+          cargo build --all-features --verbose --message-format=json \
+            | jq -c 'select(.reason == "compiler-artifact" and .executable != null)' > bins.jsonl
           cargo test --no-run --all-features --verbose --message-format=json \
             | jq -c 'select(.reason == "compiler-artifact" and .profile.test == true and .executable != null)' > tests.jsonl
+          mkdir -p binary/
+          jq -c '.' bins.jsonl | while read -r row; do
+            cp "$(echo "$row" | jq -r '.executable')" binary/
+          done
           mkdir -p unittests/
           mkdir -p integration/
           {
@@ -60,7 +66,7 @@ jobs:
             done | jq -sc '.'
           } >> "$GITHUB_OUTPUT"
       - name: Archive
-        run: tar -cvf test-binaries-${{ matrix.toolchain }}.tar unittests/ integration/
+        run: tar -cvf test-binaries-${{ matrix.toolchain }}.tar binary/ unittests/ integration/
       - uses: actions/upload-artifact@v7
         with:
           path: test-binaries-${{ matrix.toolchain }}.tar
@@ -119,6 +125,91 @@ jobs:
           echo "$(dirname "$(rustup which rustc)")/../lib/rustlib/$(rustc --print host-tuple)/bin" >> "$GITHUB_PATH"
       - name: Run tests
         run: ${{ matrix.name }}
+      - name: Export coverage data
+        if: matrix.toolchain == 'stable'
+        run: |
+          llvm-profdata merge -sparse default_*.profraw -o asciidoc2rs.profdata
+          llvm-cov export --format="text" \
+            --ignore-filename-regex='/.cargo/registry' \
+            --instr-profile=asciidoc2rs.profdata \
+            --object ${{ matrix.name }} >> coverage.json
+      - uses: actions/github-script@v9
+        if: matrix.toolchain == 'stable'
+        env:
+          WORKSPACE: ${{ github.workspace }}
+        with:
+          script: |
+            const {format} = await import('node:path');
+            const {readCoverageJson, writeCodecovFormat} = await import(format({
+              dir: `${process.env.WORKSPACE}/.github/scripts`,
+              name: 'llvm-to-codecov-coverage-format',
+              ext: 'js',
+            }));
+            const llvmCoverageData = readCoverageJson(format({
+              dir: process.env.WORKSPACE,
+              name: 'coverage',
+              ext: 'json',
+            }));
+            writeCodecovFormat({
+              path: format({
+                dir: process.env.WORKSPACE,
+                name: 'codecov',
+                ext: 'json',
+              }),
+              report: llvmCoverageData,
+              root: process.env.WORKSPACE
+            });
+      - uses: codecov/codecov-action@v7
+        if: matrix.toolchain == 'stable'
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: codecov.json
+          flags: ${{ matrix.toolchain }}/${{ matrix.name }}
+          fail_ci_if_error: true
+          plugins: noop
+
+
+  tck:
+
+    runs-on: ubuntu-latest
+    needs: build
+
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: test-binaries-stable.tar
+      - name: Extract
+        run: tar -xvf test-binaries-stable.tar
+      - name: Setup LLVM Tools
+        run: |
+          rustup update ${{ matrix.toolchain }}
+          rustup component add llvm-tools --toolchain ${{ matrix.toolchain }}
+          rustup default ${{ matrix.toolchain }}
+          echo "$(dirname "$(rustup which rustc)")/../lib/rustlib/$(rustc --print host-tuple)/bin" >> "$GITHUB_PATH"
+      - name: Copy asciidoc-tck tests
+        run: git clone --depth=1 https://gitlab.eclipse.org/eclipse/asciidoc-lang/asciidoc-tck.git asciidoc-tck
+      - name: Download asciidoc-tck binary
+        env:
+          ASCIIDOC_TCK_RELEASE: 0.0.0-test.2
+          ASCIIDOC_TCK_CHECKSUM: 1a70b3d768557ea97a894ac4d8a89919fe52f68775aa74a6cade86525017ee0f
+          WORKSPACE: ${{ github.workspace }}
+        run: |
+          curl -O "https://download.eclipse.org/asciidoc-lang/tck/${ASCIIDOC_TCK_RELEASE}/asciidoc-tck-${ASCIIDOC_TCK_RELEASE}-linux-x64"
+          sha256sum -c <(echo "${ASCIIDOC_TCK_CHECKSUM} asciidoc-tck-${ASCIIDOC_TCK_RELEASE}-linux-x64")
+          chmod +x "asciidoc-tck-${ASCIIDOC_TCK_RELEASE}-linux-x64"
+          mv "asciidoc-tck-${ASCIIDOC_TCK_RELEASE}-linux-x64" binary/asciidoc-tck
+          echo "${WORKSPACE}/binary" >> "$GITHUB_PATH"
+      - name: Run asciidoc-tck
+        continue-on-error: true
+        id: tck
+        env:
+          ASCIIDOC_TCK_TESTS: ${{ github.workspace }}/asciidoc-tck/tests
+          WORKSPACE: ${{ github.workspace }}
+        run: |
+          asciidoc-tck cli --adapter-command "${WORKSPACE}/target/debug/asciidoc2rs" | tee output.txt
+          grep 'ℹ' output.txt | awk '{print $2"="$3}' >> "$GITHUB_OUTPUT"
+          sed -i'' '/^ℹ/d' output.txt
       - name: Export coverage data
         if: matrix.toolchain == 'stable'
         run: |
