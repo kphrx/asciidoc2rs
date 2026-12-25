@@ -16,3 +16,7 @@ readme = true
 serde = { version = "1.0.159", features = ["derive"] }
 serde_json = "1.0.95"
 serde_with_macros = "3.4.0"
+
+
+[features]
+location = []
