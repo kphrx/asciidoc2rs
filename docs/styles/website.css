@@ -60,6 +60,22 @@
   }
 }
 
+.quoteblock:has(> .attribution) {
+  margin: 0 0 .85em;
+
+  &:first-child {
+    margin-top: 0;
+  }
+
+  &:last-child {
+    margin-bottom: 0;
+  }
+
+  > blockquote {
+    margin: 0;
+  }
+}
+
 .admonitionblock {
   margin:1.4em 0 0;
 
