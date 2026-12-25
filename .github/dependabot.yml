@@ -24,7 +24,7 @@ updates:
           - "*"
 
   - package-ecosystem: "npm"
-    directory: "/"
+    directory: "/docs"
     schedule:
       interval: "weekly"
     groups:
